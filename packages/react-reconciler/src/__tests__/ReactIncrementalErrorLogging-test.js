@@ -33,7 +33,7 @@ describe('ReactIncrementalErrorLogging', () => {
     waitForAll = InternalTestUtils.waitForAll;
   });
 
-  // Note: in this test file we won't be using toErrorDev() matchers
+  // Note: in this test file we won't be using assertConsoleDev() matchers
   // because they filter out precisely the messages we want to test for.
   let oldConsoleWarn;
   let oldConsoleError;
@@ -85,19 +85,18 @@ describe('ReactIncrementalErrorLogging', () => {
       expect(console.warn).toHaveBeenCalledWith(
         expect.stringContaining('%s'),
         expect.stringContaining(
-          'An error occurred in the <ErrorThrowingComponent> component:',
-        ),
-        expect.stringMatching(
-          new RegExp(
-            '\\s+(in|at) ErrorThrowingComponent (.*)\n' +
-              '\\s+(in|at) span(.*)\n' +
-              '\\s+(in|at) div(.*)',
-          ),
+          'An error occurred in the <ErrorThrowingComponent> component.',
         ),
         expect.stringContaining(
           'Consider adding an error boundary to your tree ' +
             'to customize error handling behavior.',
         ),
+        // The component stack is not added without the polyfill/devtools.
+        // expect.stringMatching(
+        //  new RegExp(
+        //    '\\s+(in|at) ErrorThrowingComponent'
+        //  ),
+        // ),
       );
     }
   });
@@ -131,19 +130,18 @@ describe('ReactIncrementalErrorLogging', () => {
       expect(console.warn).toHaveBeenCalledWith(
         expect.stringContaining('%s'),
         expect.stringContaining(
-          'An error occurred in the <ErrorThrowingComponent> component:',
-        ),
-        expect.stringMatching(
-          new RegExp(
-            '\\s+(in|at) ErrorThrowingComponent (.*)\n' +
-              '\\s+(in|at) span(.*)\n' +
-              '\\s+(in|at) div(.*)',
-          ),
+          'An error occurred in the <ErrorThrowingComponent> component.',
         ),
         expect.stringContaining(
           'Consider adding an error boundary to your tree ' +
             'to customize error handling behavior.',
         ),
+        // The component stack is not added without the polyfill/devtools.
+        // expect.stringMatching(
+        //   new RegExp(
+        //     '\\s+(in|at) ErrorThrowingComponent'
+        //   ),
+        // ),
       );
     }
   });
@@ -189,20 +187,18 @@ describe('ReactIncrementalErrorLogging', () => {
           message: 'render error',
         }),
         expect.stringContaining(
-          'The above error occurred in the <ErrorThrowingComponent> component:',
-        ),
-        expect.stringMatching(
-          new RegExp(
-            '\\s+(in|at) ErrorThrowingComponent (.*)\n' +
-              '\\s+(in|at) span(.*)\n' +
-              '\\s+(in|at) ErrorBoundary(.*)\n' +
-              '\\s+(in|at) div(.*)',
-          ),
+          'The above error occurred in the <ErrorThrowingComponent> component.',
         ),
         expect.stringContaining(
           'React will try to recreate this component tree from scratch ' +
             'using the error boundary you provided, ErrorBoundary.',
         ),
+        // The component stack is not added without the polyfill/devtools.
+        // expect.stringMatching(
+        //   new RegExp(
+        //     '\\s+(in|at) ErrorThrowingComponent'
+        //   ),
+        // ),
       );
     } else {
       expect(logCapturedErrorCalls[0]).toEqual(
@@ -215,6 +211,67 @@ describe('ReactIncrementalErrorLogging', () => {
     expect(() => {
       jest.runAllTimers();
     }).toThrow('logCapturedError error');
+  });
+
+  it('does not report internal Offscreen component for errors thrown during reconciliation inside Suspense', async () => {
+    // When a child of Suspense throws during reconciliation (not render),
+    // a Throw fiber is created whose .return is the internal Offscreen fiber.
+    // We should skip Offscreen since it's an internal
+    // implementation detail and walk up to Suspense instead.
+    const lazyChild = React.lazy(() => {
+      throw new Error('lazy init error');
+    });
+
+    await fakeAct(() => {
+      ReactNoop.render(
+        <React.Suspense fallback={<div />}>{lazyChild}</React.Suspense>,
+      );
+    });
+    expect(uncaughtExceptionMock).toHaveBeenCalledTimes(1);
+    expect(uncaughtExceptionMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: 'lazy init error',
+      }),
+    );
+    if (__DEV__) {
+      expect(console.warn).toHaveBeenCalledTimes(1);
+      expect(console.warn.mock.calls[0]).toEqual([
+        '%s\n\n%s\n',
+        'An error occurred in the <Suspense> component.',
+        'Consider adding an error boundary to your tree to customize error handling behavior.\n' +
+          'Visit https://react.dev/link/error-boundaries to learn more about error boundaries.',
+      ]);
+    }
+  });
+
+  it('does not report internal Offscreen component for errors thrown during reconciliation inside Activity', async () => {
+    // Same as the Suspense test above — Activity also wraps its children in
+    // an internal Offscreen fiber. The error message should show Activity,
+    // not Offscreen.
+    const lazyChild = React.lazy(() => {
+      throw new Error('lazy init error');
+    });
+
+    await fakeAct(() => {
+      ReactNoop.render(
+        <React.Activity mode="visible">{lazyChild}</React.Activity>,
+      );
+    });
+    expect(uncaughtExceptionMock).toHaveBeenCalledTimes(1);
+    expect(uncaughtExceptionMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: 'lazy init error',
+      }),
+    );
+    if (__DEV__) {
+      expect(console.warn).toHaveBeenCalledTimes(1);
+      expect(console.warn.mock.calls[0]).toEqual([
+        '%s\n\n%s\n',
+        'An error occurred in the <Activity> component.',
+        'Consider adding an error boundary to your tree to customize error handling behavior.\n' +
+          'Visit https://react.dev/link/error-boundaries to learn more about error boundaries.',
+      ]);
+    }
   });
 
   it('resets instance variables before unmounting failed node', async () => {
@@ -270,17 +327,16 @@ describe('ReactIncrementalErrorLogging', () => {
           message: 'oops',
         }),
         expect.stringContaining(
-          'The above error occurred in the <Foo> component:',
-        ),
-        expect.stringMatching(
-          new RegExp(
-            '\\s+(in|at) Foo (.*)\n' + '\\s+(in|at) ErrorBoundary(.*)',
-          ),
+          'The above error occurred in the <Foo> component.',
         ),
         expect.stringContaining(
           'React will try to recreate this component tree from scratch ' +
             'using the error boundary you provided, ErrorBoundary.',
         ),
+        // The component stack is not added without the polyfill/devtools.
+        // expect.stringMatching(
+        //   new RegExp('\\s+(in|at) Foo')
+        // ),
       );
     } else {
       expect(console.error).toHaveBeenCalledWith(

@@ -16,82 +16,55 @@ import {
 } from 'react-reconciler/src/ReactFiberTreeReflection';
 import getComponentNameFromType from 'shared/getComponentNameFromType';
 import {HostComponent} from 'react-reconciler/src/ReactWorkTags';
-// Module provided by RN:
+// Modules provided by RN:
 import {
-  UIManager,
   getNodeFromPublicInstance,
-} from 'react-native/Libraries/ReactPrivate/ReactNativePrivateInterface';
-import {enableGetInspectorDataForInstanceInProduction} from 'shared/ReactFeatureFlags';
-import {getClosestInstanceFromNode} from './ReactNativeComponentTree';
+  fabricUIManager,
+} from 'react-native/react-private-interface';
 import {getNodeFromInternalInstanceHandle} from './ReactNativePublicCompat';
 import {getStackByFiberInDevAndProd} from 'react-reconciler/src/ReactFiberComponentStack';
 
-const emptyObject = {};
-if (__DEV__) {
-  Object.freeze(emptyObject);
-}
-
-// $FlowFixMe[missing-local-annot]
-function createHierarchy(fiberHierarchy) {
-  return fiberHierarchy.map(fiber => ({
-    name: getComponentNameFromType(fiber.type),
-    getInspectorData: findNodeHandle => {
-      return {
-        props: getHostProps(fiber),
-        measure: callback => {
-          // If this is Fabric, we'll find a shadow node and use that to measure.
-          const hostFiber = findCurrentHostFiber(fiber);
-          const node =
-            hostFiber != null &&
-            hostFiber.stateNode !== null &&
-            hostFiber.stateNode.node;
-
-          if (node) {
-            nativeFabricUIManager.measure(node, callback);
-          } else {
-            return UIManager.measure(
-              getHostNode(fiber, findNodeHandle),
-              callback,
-            );
-          }
-        },
-      };
-    },
-  }));
-}
-
-// $FlowFixMe[missing-local-annot]
-function getHostNode(fiber: Fiber | null, findNodeHandle) {
-  if (__DEV__ || enableGetInspectorDataForInstanceInProduction) {
-    let hostNode;
-    // look for children first for the hostNode
-    // as composite fibers do not have a hostNode
-    while (fiber) {
-      if (fiber.stateNode !== null && fiber.tag === HostComponent) {
-        hostNode = findNodeHandle(fiber.stateNode);
-      }
-      if (hostNode) {
-        return hostNode;
-      }
-      fiber = fiber.child;
-    }
-    return null;
-  }
-}
-
-// $FlowFixMe[missing-local-annot]
-function getHostProps(fiber) {
-  const host = findCurrentHostFiber(fiber);
-  if (host) {
-    return host.memoizedProps || emptyObject;
-  }
-  return emptyObject;
-}
-
-function getInspectorDataForInstance(
+let getInspectorDataForInstance: (
   closestInstance: Fiber | null,
-): InspectorData {
-  if (__DEV__ || enableGetInspectorDataForInstanceInProduction) {
+) => InspectorData;
+
+if (__DEV__) {
+  const emptyObject = Object.freeze({});
+
+  // $FlowFixMe[missing-local-annot]
+  const createHierarchy = function (fiberHierarchy) {
+    return fiberHierarchy.map(fiber => ({
+      name: getComponentNameFromType(fiber.type),
+      getInspectorData: () => {
+        return {
+          props: getHostProps(fiber),
+          measure: callback => {
+            const hostFiber = findCurrentHostFiber(fiber);
+            const node =
+              hostFiber != null &&
+              hostFiber.stateNode !== null &&
+              hostFiber.stateNode.node;
+
+            if (node) {
+              fabricUIManager.measure(node, callback);
+            }
+          },
+        };
+      },
+    }));
+  };
+
+  const getHostProps = function (fiber: Fiber) {
+    const host = findCurrentHostFiber(fiber);
+    if (host) {
+      return host.memoizedProps || emptyObject;
+    }
+    return emptyObject;
+  };
+
+  getInspectorDataForInstance = function (
+    closestInstance: Fiber | null,
+  ): InspectorData {
     // Handle case where user clicks outside of ReactNative
     if (!closestInstance) {
       return {
@@ -126,60 +99,41 @@ function getInspectorDataForInstance(
       selectedIndex,
       componentStack,
     };
-  }
+  };
 
-  throw new Error(
-    'getInspectorDataForInstance() is not available in production',
-  );
-}
+  const getOwnerHierarchy = function (instance: Fiber) {
+    const hierarchy: Array<$FlowFixMe> = [];
+    traverseOwnerTreeUp(hierarchy, instance);
+    return hierarchy;
+  };
 
-function getOwnerHierarchy(instance: Fiber) {
-  const hierarchy: Array<$FlowFixMe> = [];
-  traverseOwnerTreeUp(hierarchy, instance);
-  return hierarchy;
-}
+  // $FlowFixMe[missing-local-annot]
+  const lastNonHostInstance = function (hierarchy) {
+    for (let i = hierarchy.length - 1; i > 1; i--) {
+      const instance = hierarchy[i];
 
-// $FlowFixMe[missing-local-annot]
-function lastNonHostInstance(hierarchy) {
-  for (let i = hierarchy.length - 1; i > 1; i--) {
-    const instance = hierarchy[i];
-
-    if (instance.tag !== HostComponent) {
-      return instance;
+      if (instance.tag !== HostComponent) {
+        return instance;
+      }
     }
-  }
-  return hierarchy[0];
-}
+    return hierarchy[0];
+  };
 
-function traverseOwnerTreeUp(
-  hierarchy: Array<$FlowFixMe>,
-  instance: Fiber,
-): void {
-  if (__DEV__ || enableGetInspectorDataForInstanceInProduction) {
+  const traverseOwnerTreeUp = function (
+    hierarchy: Array<$FlowFixMe>,
+    instance: Fiber,
+  ): void {
     hierarchy.unshift(instance);
     const owner = instance._debugOwner;
     if (owner != null && typeof owner.tag === 'number') {
-      traverseOwnerTreeUp(hierarchy, (owner: any));
+      traverseOwnerTreeUp(hierarchy, owner as any);
     } else {
       // TODO: Traverse Server Components owners.
     }
-  }
-}
-
-function getInspectorDataForViewTag(viewTag: number): InspectorData {
-  if (__DEV__) {
-    const closestInstance = getClosestInstanceFromNode(viewTag);
-
-    return getInspectorDataForInstance(closestInstance);
-  } else {
-    throw new Error(
-      'getInspectorDataForViewTag() is not available in production',
-    );
-  }
+  };
 }
 
 function getInspectorDataForViewAtPoint(
-  findNodeHandle: (componentOrHandle: any) => ?number,
   inspectedView: Object,
   locationX: number,
   locationY: number,
@@ -191,7 +145,7 @@ function getInspectorDataForViewAtPoint(
     const fabricNode = getNodeFromPublicInstance(inspectedView);
     if (fabricNode) {
       // For Fabric we can look up the instance handle directly and measure it.
-      nativeFabricUIManager.findNodeAtPoint(
+      fabricUIManager.findNodeAtPoint(
         fabricNode,
         locationX,
         locationY,
@@ -211,40 +165,22 @@ function getInspectorDataForViewAtPoint(
 
           closestInstance =
             internalInstanceHandle.stateNode.canonical.internalInstanceHandle;
+          const closestPublicInstance =
+            internalInstanceHandle.stateNode.canonical.publicInstance;
 
           // Note: this is deprecated and we want to remove it ASAP. Keeping it here for React DevTools compatibility for now.
           const nativeViewTag =
             internalInstanceHandle.stateNode.canonical.nativeTag;
 
-          nativeFabricUIManager.measure(
-            node,
-            (x, y, width, height, pageX, pageY) => {
-              const inspectorData =
-                getInspectorDataForInstance(closestInstance);
-              callback({
-                ...inspectorData,
-                pointerY: locationY,
-                frame: {left: pageX, top: pageY, width, height},
-                touchedViewTag: nativeViewTag,
-              });
-            },
-          );
-        },
-      );
-    } else if (inspectedView._internalFiberInstanceHandleDEV != null) {
-      // For Paper we fall back to the old strategy using the React tag.
-      UIManager.findSubviewIn(
-        findNodeHandle(inspectedView),
-        [locationX, locationY],
-        (nativeViewTag, left, top, width, height) => {
-          const inspectorData = getInspectorDataForInstance(
-            getClosestInstanceFromNode(nativeViewTag),
-          );
-          callback({
-            ...inspectorData,
-            pointerY: locationY,
-            frame: {left, top, width, height},
-            touchedViewTag: nativeViewTag,
+          fabricUIManager.measure(node, (x, y, width, height, pageX, pageY) => {
+            const inspectorData = getInspectorDataForInstance(closestInstance);
+            callback({
+              ...inspectorData,
+              pointerY: locationY,
+              frame: {left: pageX, top: pageY, width, height},
+              touchedViewTag: nativeViewTag,
+              closestPublicInstance,
+            });
           });
         },
       );
@@ -262,8 +198,4 @@ function getInspectorDataForViewAtPoint(
   }
 }
 
-export {
-  getInspectorDataForInstance,
-  getInspectorDataForViewAtPoint,
-  getInspectorDataForViewTag,
-};
+export {getInspectorDataForInstance, getInspectorDataForViewAtPoint};

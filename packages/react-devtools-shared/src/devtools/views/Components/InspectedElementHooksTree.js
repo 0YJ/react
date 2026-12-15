@@ -9,7 +9,7 @@
 
 import {copy} from 'clipboard-js';
 import * as React from 'react';
-import {useCallback, useContext, useRef, useState} from 'react';
+import {useCallback, useContext, useState} from 'react';
 import {BridgeContext, StoreContext} from '../context';
 import Button from '../Button';
 import ButtonIcon from '../ButtonIcon';
@@ -19,9 +19,8 @@ import KeyValue from './KeyValue';
 import {getMetaValueLabel, serializeHooksForCopy} from '../utils';
 import Store from '../../store';
 import styles from './InspectedElementHooksTree.css';
-import useContextMenu from '../../ContextMenu/useContextMenu';
 import {meta} from '../../../hydration';
-import {getHookSourceLocationKey} from 'react-devtools-shared/src/hookNamesCache';
+import {getHookSourceLocationKey} from 'react-devtools-shared/src/hookSourceLocation';
 import HookNamesModuleLoaderContext from 'react-devtools-shared/src/devtools/views/Components/HookNamesModuleLoaderContext';
 import isArray from 'react-devtools-shared/src/isArray';
 
@@ -81,9 +80,7 @@ export function InspectedElementHooksTree({
     return null;
   } else {
     return (
-      <div
-        className={styles.HooksTreeView}
-        data-testname="InspectedElementHooksTree">
+      <div data-testname="InspectedElementHooksTree">
         <div className={styles.HeaderRow}>
           <div className={styles.Header}>hooks</div>
           {typeof hookNamesModuleLoader === 'function' &&
@@ -182,22 +179,6 @@ function HookView({
     [],
   );
 
-  const contextMenuTriggerRef = useRef(null);
-
-  useContextMenu({
-    data: {
-      path: ['hooks', ...path],
-      type:
-        hook !== null &&
-        typeof hook === 'object' &&
-        hook.hasOwnProperty(meta.type)
-          ? hook[(meta.type: any)]
-          : typeof value,
-    },
-    id: 'InspectedElement',
-    ref: contextMenuTriggerRef,
-  });
-
   if (hook.hasOwnProperty(meta.inspected)) {
     // This Hook is too deep and hasn't been hydrated.
     if (__DEV__) {
@@ -242,7 +223,10 @@ function HookView({
   const hookDisplayName = hookName ? (
     <>
       {name}
-      {!!hookName && <span className={styles.HookName}>({hookName})</span>}
+      {
+        // $FlowFixMe[constant-condition]
+        !!hookName && <span className={styles.HookName}>({hookName})</span>
+      }
     </>
   ) : (
     name
@@ -250,7 +234,7 @@ function HookView({
 
   // Format data for display to mimic the props/state/context for now.
   if (type === 'string') {
-    displayValue = `"${((value: any): string)}"`;
+    displayValue = `"${value as any as string}"`;
   } else if (type === 'boolean') {
     displayValue = value ? 'true' : 'false';
   } else if (type === 'number') {
@@ -301,7 +285,7 @@ function HookView({
     if (isComplexDisplayValue) {
       return (
         <div className={styles.Hook}>
-          <div ref={contextMenuTriggerRef} className={styles.NameValueRow}>
+          <div className={styles.NameValueRow}>
             <ExpandCollapseToggle isOpen={isOpen} setIsOpen={setIsOpen} />
             <span
               onClick={toggleIsOpen}
@@ -338,7 +322,7 @@ function HookView({
     } else {
       return (
         <div className={styles.Hook}>
-          <div ref={contextMenuTriggerRef} className={styles.NameValueRow}>
+          <div className={styles.NameValueRow}>
             <ExpandCollapseToggle isOpen={isOpen} setIsOpen={setIsOpen} />
             <span
               onClick={toggleIsOpen}
@@ -394,7 +378,7 @@ function HookView({
             hookName={hookName}
             inspectedElement={inspectedElement}
             name={name}
-            path={[]}
+            path={path.concat(['value'])}
             pathRoot="hooks"
             store={store}
             value={value}
@@ -405,6 +389,6 @@ function HookView({
   }
 }
 
-export default (React.memo(
-  InspectedElementHooksTree,
-): React.ComponentType<HookViewProps>);
+export default React.memo(InspectedElementHooksTree) as component(
+  ...props: HookViewProps
+);

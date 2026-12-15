@@ -18,13 +18,6 @@ export function renderToReadableStream() {
   );
 }
 
-export function renderToStaticNodeStream() {
-  return require('./src/server/react-dom-server.bun').renderToStaticNodeStream.apply(
-    this,
-    arguments,
-  );
-}
-
 export function renderToString() {
   return require('./src/server/ReactDOMLegacyServerBrowser').renderToString.apply(
     this,
@@ -41,6 +34,20 @@ export function renderToStaticMarkup() {
 
 export function resume() {
   return require('./src/server/react-dom-server.bun').resume.apply(
+    this,
+    arguments,
+  );
+}
+
+export function renderToPipeableStream() {
+  return require('./src/server/react-dom-server.bun').renderToPipeableStream.apply(
+    this,
+    arguments,
+  );
+}
+
+export function resumeToPipeableStream() {
+  return require('./src/server/react-dom-server.bun').resumeToPipeableStream.apply(
     this,
     arguments,
   );

@@ -14,6 +14,7 @@ let ReactDOMClient;
 let JSXRuntime;
 let JSXDEVRuntime;
 let act;
+let assertConsoleErrorDev;
 
 // NOTE: Prefer to call the JSXRuntime directly in these tests so we can be
 // certain that we are testing the runtime behavior, as opposed to the Babel
@@ -26,7 +27,7 @@ describe('ReactJSXRuntime', () => {
     JSXRuntime = require('react/jsx-runtime');
     JSXDEVRuntime = require('react/jsx-dev-runtime');
     ReactDOMClient = require('react-dom/client');
-    act = require('internal-test-utils').act;
+    ({act, assertConsoleErrorDev} = require('internal-test-utils'));
   });
 
   it('allows static methods to be called using the type property', () => {
@@ -205,71 +206,41 @@ describe('ReactJSXRuntime', () => {
         });
       }
     }
-    await expect(async () => {
-      const root = ReactDOMClient.createRoot(container);
-      await act(() => {
-        root.render(JSXRuntime.jsx(Parent, {}));
-      });
-    }).toErrorDev(
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => {
+      root.render(JSXRuntime.jsx(Parent, {}));
+    });
+    assertConsoleErrorDev([
       'Child: `key` is not a prop. Trying to access it will result ' +
         'in `undefined` being returned. If you need to access the same ' +
         'value within the child component, you should pass it as a different ' +
-        'prop. (https://react.dev/link/special-props)',
-    );
+        'prop. (https://react.dev/link/special-props)\n' +
+        '    in Parent (at **)',
+    ]);
   });
 
   it('warns when a jsxs is passed something that is not an array', async () => {
     const container = document.createElement('div');
-    await expect(async () => {
-      const root = ReactDOMClient.createRoot(container);
-      await act(() => {
-        root.render(JSXRuntime.jsxs('div', {children: 'foo'}, null));
-      });
-    }).toErrorDev(
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => {
+      root.render(JSXRuntime.jsxs('div', {children: 'foo'}, null));
+    });
+    assertConsoleErrorDev([
       'React.jsx: Static children should always be an array. ' +
         'You are likely explicitly calling React.jsxs or React.jsxDEV. ' +
         'Use the Babel transform instead.',
-      {withoutStack: true},
-    );
+    ]);
   });
 
   it('should warn when `key` is being accessed on a host element', () => {
     const element = JSXRuntime.jsxs('div', {}, '3');
-    expect(() => void element.props.key).toErrorDev(
+    void element.props.key;
+    assertConsoleErrorDev([
       'div: `key` is not a prop. Trying to access it will result ' +
         'in `undefined` being returned. If you need to access the same ' +
         'value within the child component, you should pass it as a different ' +
         'prop. (https://react.dev/link/special-props)',
-      {withoutStack: true},
-    );
-  });
-
-  // @gate !enableRefAsProp || !__DEV__
-  it('should warn when `ref` is being accessed', async () => {
-    const container = document.createElement('div');
-    class Child extends React.Component {
-      render() {
-        return JSXRuntime.jsx('div', {children: this.props.ref});
-      }
-    }
-    class Parent extends React.Component {
-      render() {
-        return JSXRuntime.jsx('div', {
-          children: JSXRuntime.jsx(Child, {ref: React.createRef()}),
-        });
-      }
-    }
-    await expect(async () => {
-      const root = ReactDOMClient.createRoot(container);
-      await act(() => {
-        root.render(JSXRuntime.jsx(Parent, {}));
-      });
-    }).toErrorDev(
-      'Child: `ref` is not a prop. Trying to access it will result ' +
-        'in `undefined` being returned. If you need to access the same ' +
-        'value within the child component, you should pass it as a different ' +
-        'prop. (https://react.dev/link/special-props)',
-    );
+    ]);
   });
 
   it('should warn when unkeyed children are passed to jsx', async () => {
@@ -291,17 +262,15 @@ describe('ReactJSXRuntime', () => {
         });
       }
     }
-    await expect(async () => {
-      const root = ReactDOMClient.createRoot(container);
-      await act(() => {
-        root.render(JSXRuntime.jsx(Parent, {}));
-      });
-    }).toErrorDev(
-      'Warning: Each child in a list should have a unique "key" prop.\n\n' +
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => {
+      root.render(JSXRuntime.jsx(Parent, {}));
+    });
+    assertConsoleErrorDev([
+      'Each child in a list should have a unique "key" prop.\n\n' +
         'Check the render method of `Parent`. See https://react.dev/link/warning-keys for more information.\n' +
-        '    in Child (at **)\n' +
         '    in Parent (at **)',
-    );
+    ]);
   });
 
   it('should warn when keys are passed as part of props', async () => {
@@ -318,19 +287,19 @@ describe('ReactJSXRuntime', () => {
         });
       }
     }
-    await expect(async () => {
-      const root = ReactDOMClient.createRoot(container);
-      await act(() => {
-        root.render(JSXRuntime.jsx(Parent, {}));
-      });
-    }).toErrorDev(
-      'Warning: A props object containing a "key" prop is being spread into JSX:\n' +
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => {
+      root.render(JSXRuntime.jsx(Parent, {}));
+    });
+    assertConsoleErrorDev([
+      'A props object containing a "key" prop is being spread into JSX:\n' +
         '  let props = {key: someKey, prop: ...};\n' +
         '  <Child {...props} />\n' +
         'React keys must be passed directly to JSX without using spread:\n' +
         '  let props = {prop: ...};\n' +
-        '  <Child key={someKey} {...props} />',
-    );
+        '  <Child key={someKey} {...props} />\n' +
+        '    in Parent (at **)',
+    ]);
   });
 
   it('should not warn when unkeyed children are passed to jsxs', async () => {
@@ -375,9 +344,7 @@ describe('ReactJSXRuntime', () => {
     expect(didCall).toBe(false);
   });
 
-  // @gate enableRefAsProp
-  // @gate disableStringRefs
-  it('does not clone props object if key is not spread', async () => {
+  it('does not clone props object if key and ref is not spread', async () => {
     const config = {
       foo: 'foo',
       bar: 'bar',
@@ -386,7 +353,7 @@ describe('ReactJSXRuntime', () => {
     const element = __DEV__
       ? JSXDEVRuntime.jsxDEV('div', config)
       : JSXRuntime.jsx('div', config);
-    expect(element.props).toBe(config);
+    expect(Object.is(element.props, config)).toBe(true);
 
     const configWithKey = {
       foo: 'foo',
@@ -396,15 +363,17 @@ describe('ReactJSXRuntime', () => {
       key: 'key',
     };
 
-    let elementWithSpreadKey;
-    expect(() => {
-      elementWithSpreadKey = __DEV__
-        ? JSXDEVRuntime.jsxDEV('div', configWithKey)
-        : JSXRuntime.jsx('div', configWithKey);
-    }).toErrorDev(
-      'A props object containing a "key" prop is being spread into JSX',
-      {withoutStack: true},
-    );
+    const elementWithSpreadKey = __DEV__
+      ? JSXDEVRuntime.jsxDEV('div', configWithKey)
+      : JSXRuntime.jsx('div', configWithKey);
+    assertConsoleErrorDev([
+      'A props object containing a "key" prop is being spread into JSX:\n' +
+        '  let props = {key: someKey, foo: ..., bar: ...};\n' +
+        '  <div {...props} />\n' +
+        'React keys must be passed directly to JSX without using spread:\n' +
+        '  let props = {foo: ..., bar: ...};\n' +
+        '  <div key={someKey} {...props} />',
+    ]);
     expect(elementWithSpreadKey.props).not.toBe(configWithKey);
   });
 });

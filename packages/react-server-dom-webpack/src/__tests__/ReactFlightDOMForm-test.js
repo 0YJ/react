@@ -17,6 +17,23 @@ global.ReadableStream =
 global.TextEncoder = require('util').TextEncoder;
 global.TextDecoder = require('util').TextDecoder;
 
+// Polyfill stream methods on JSDOM.
+global.Blob.prototype.stream = function () {
+  const impl = Object.getOwnPropertySymbols(this)[0];
+  const buffer = this[impl]._buffer;
+  return new ReadableStream({
+    start(c) {
+      c.enqueue(new Uint8Array(buffer));
+      c.close();
+    },
+  });
+};
+
+global.Blob.prototype.text = async function () {
+  const impl = Object.getOwnPropertySymbols(this)[0];
+  return this[impl]._buffer.toString('utf8');
+};
+
 // Don't wait before processing work on the server.
 // TODO: we can replace this with FlightServer.act().
 global.setTimeout = cb => cb();
@@ -33,6 +50,7 @@ let ReactServerDOMClient;
 let ReactDOMClient;
 let useActionState;
 let act;
+let assertConsoleErrorDev;
 
 describe('ReactFlightDOMForm', () => {
   beforeEach(() => {
@@ -55,13 +73,15 @@ describe('ReactFlightDOMForm', () => {
     ReactDOMServer = require('react-dom/server.edge');
     ReactDOMClient = require('react-dom/client');
     act = React.act;
+    assertConsoleErrorDev =
+      require('internal-test-utils').assertConsoleErrorDev;
 
-    if (__VARIANT__) {
-      // Remove after API is deleted.
-      useActionState = require('react-dom').useFormState;
-    } else {
-      useActionState = require('react').useActionState;
-    }
+    // TODO: Test the old api but it warns so needs warnings to be asserted.
+    // if (__VARIANT__) {
+    // Remove after API is deleted.
+    // useActionState = require('react-dom').useFormState;
+    // }
+    useActionState = require('react').useActionState;
     container = document.createElement('div');
     document.body.appendChild(container);
   });
@@ -101,17 +121,7 @@ describe('ReactFlightDOMForm', () => {
       const method = (submitter && submitter.formMethod) || form.method;
       const encType = (submitter && submitter.formEnctype) || form.enctype;
       if (method === 'post' && encType === 'multipart/form-data') {
-        let formData;
-        if (submitter) {
-          const temp = document.createElement('input');
-          temp.name = submitter.name;
-          temp.value = submitter.value;
-          submitter.parentNode.insertBefore(temp, submitter);
-          formData = new FormData(form);
-          temp.parentNode.removeChild(temp);
-        } else {
-          formData = new FormData(form);
-        }
+        const formData = new FormData(form, submitter);
         return POST(formData);
       }
       throw new Error('Navigate to: ' + action);
@@ -149,7 +159,7 @@ describe('ReactFlightDOMForm', () => {
     }
     const rscStream = ReactServerDOMServer.renderToReadableStream(<App />);
     const response = ReactServerDOMClient.createFromReadableStream(rscStream, {
-      ssrManifest: {
+      serverConsumerManifest: {
         moduleMap: null,
         moduleLoading: null,
       },
@@ -165,6 +175,13 @@ describe('ReactFlightDOMForm', () => {
 
     expect(returnValue).toBe('hello');
     expect(foo).toBe('bar');
+    if (!ArrayBuffer.prototype.hasOwnProperty('detached')) {
+      assertConsoleErrorDev([
+        'React encountered an empty buffer when writing in an environment that does not support ArrayBuffer.prototype.detached. ' +
+          'This could be a security issue if the buffer was not actually empty. ' +
+          'Please use a modern Edge runtime that supports ArrayBuffer.prototype.detached.',
+      ]);
+    }
   });
 
   it('can submit an imported server action without hydrating it', async () => {
@@ -197,6 +214,13 @@ describe('ReactFlightDOMForm', () => {
     expect(returnValue).toBe('hi');
 
     expect(foo).toBe('bar');
+    if (!ArrayBuffer.prototype.hasOwnProperty('detached')) {
+      assertConsoleErrorDev([
+        'React encountered an empty buffer when writing in an environment that does not support ArrayBuffer.prototype.detached. ' +
+          'This could be a security issue if the buffer was not actually empty. ' +
+          'Please use a modern Edge runtime that supports ArrayBuffer.prototype.detached.',
+      ]);
+    }
   });
 
   it('can submit a complex closure server action without hydrating it', async () => {
@@ -215,7 +239,7 @@ describe('ReactFlightDOMForm', () => {
     }
     const rscStream = ReactServerDOMServer.renderToReadableStream(<App />);
     const response = ReactServerDOMClient.createFromReadableStream(rscStream, {
-      ssrManifest: {
+      serverConsumerManifest: {
         moduleMap: null,
         moduleLoading: null,
       },
@@ -231,6 +255,13 @@ describe('ReactFlightDOMForm', () => {
 
     expect(returnValue).toBe('hello');
     expect(foo).toBe('barobject');
+    if (!ArrayBuffer.prototype.hasOwnProperty('detached')) {
+      assertConsoleErrorDev([
+        'React encountered an empty buffer when writing in an environment that does not support ArrayBuffer.prototype.detached. ' +
+          'This could be a security issue if the buffer was not actually empty. ' +
+          'Please use a modern Edge runtime that supports ArrayBuffer.prototype.detached.',
+      ]);
+    }
   });
 
   it('can submit a multiple complex closure server action without hydrating it', async () => {
@@ -255,7 +286,7 @@ describe('ReactFlightDOMForm', () => {
     }
     const rscStream = ReactServerDOMServer.renderToReadableStream(<App />);
     const response = ReactServerDOMClient.createFromReadableStream(rscStream, {
-      ssrManifest: {
+      serverConsumerManifest: {
         moduleMap: null,
         moduleLoading: null,
       },
@@ -271,6 +302,13 @@ describe('ReactFlightDOMForm', () => {
 
     expect(returnValue).toBe('helloc');
     expect(foo).toBe('barc');
+    if (!ArrayBuffer.prototype.hasOwnProperty('detached')) {
+      assertConsoleErrorDev([
+        'React encountered an empty buffer when writing in an environment that does not support ArrayBuffer.prototype.detached. ' +
+          'This could be a security issue if the buffer was not actually empty. ' +
+          'Please use a modern Edge runtime that supports ArrayBuffer.prototype.detached.',
+      ]);
+    }
   });
 
   it('can bind an imported server action on the client without hydrating it', async () => {
@@ -302,6 +340,13 @@ describe('ReactFlightDOMForm', () => {
 
     expect(returnValue).toBe('hello');
     expect(foo).toBe('barobject');
+    if (!ArrayBuffer.prototype.hasOwnProperty('detached')) {
+      assertConsoleErrorDev([
+        'React encountered an empty buffer when writing in an environment that does not support ArrayBuffer.prototype.detached. ' +
+          'This could be a security issue if the buffer was not actually empty. ' +
+          'Please use a modern Edge runtime that supports ArrayBuffer.prototype.detached.',
+      ]);
+    }
   });
 
   it('can bind a server action on the client without hydrating it', async () => {
@@ -326,7 +371,7 @@ describe('ReactFlightDOMForm', () => {
       webpackMap,
     );
     const response = ReactServerDOMClient.createFromReadableStream(rscStream, {
-      ssrManifest: {
+      serverConsumerManifest: {
         moduleMap: null,
         moduleLoading: null,
       },
@@ -342,9 +387,15 @@ describe('ReactFlightDOMForm', () => {
 
     expect(returnValue).toBe('hello');
     expect(foo).toBe('barobject');
+    if (!ArrayBuffer.prototype.hasOwnProperty('detached')) {
+      assertConsoleErrorDev([
+        'React encountered an empty buffer when writing in an environment that does not support ArrayBuffer.prototype.detached. ' +
+          'This could be a security issue if the buffer was not actually empty. ' +
+          'Please use a modern Edge runtime that supports ArrayBuffer.prototype.detached.',
+      ]);
+    }
   });
 
-  // @gate enableAsyncActions
   it("useActionState's dispatch binds the initial state to the provided action", async () => {
     const serverAction = serverExports(
       async function action(prevState, formData) {
@@ -374,7 +425,7 @@ describe('ReactFlightDOMForm', () => {
       webpackMap,
     );
     const response = ReactServerDOMClient.createFromReadableStream(rscStream, {
-      ssrManifest: {
+      serverConsumerManifest: {
         moduleMap: null,
         moduleLoading: null,
       },
@@ -390,9 +441,15 @@ describe('ReactFlightDOMForm', () => {
 
     const {returnValue} = await submit(form);
     expect(await returnValue).toEqual({count: 6});
+    if (!ArrayBuffer.prototype.hasOwnProperty('detached')) {
+      assertConsoleErrorDev([
+        'React encountered an empty buffer when writing in an environment that does not support ArrayBuffer.prototype.detached. ' +
+          'This could be a security issue if the buffer was not actually empty. ' +
+          'Please use a modern Edge runtime that supports ArrayBuffer.prototype.detached.',
+      ]);
+    }
   });
 
-  // @gate enableAsyncActions
   it('useActionState can reuse state during MPA form submission', async () => {
     const serverAction = serverExports(
       async function action(prevState, formData) {
@@ -427,7 +484,7 @@ describe('ReactFlightDOMForm', () => {
       webpackMap,
     );
     const response = ReactServerDOMClient.createFromReadableStream(rscStream, {
-      ssrManifest: {
+      serverConsumerManifest: {
         moduleMap: null,
         moduleLoading: null,
       },
@@ -452,7 +509,7 @@ describe('ReactFlightDOMForm', () => {
     const postbackResponse = ReactServerDOMClient.createFromReadableStream(
       postbackRscStream,
       {
-        ssrManifest: {
+        serverConsumerManifest: {
           moduleMap: null,
           moduleLoading: null,
         },
@@ -479,9 +536,15 @@ describe('ReactFlightDOMForm', () => {
       });
       expect(container.textContent).toBe('121');
     }
+    if (!ArrayBuffer.prototype.hasOwnProperty('detached')) {
+      assertConsoleErrorDev([
+        'React encountered an empty buffer when writing in an environment that does not support ArrayBuffer.prototype.detached. ' +
+          'This could be a security issue if the buffer was not actually empty. ' +
+          'Please use a modern Edge runtime that supports ArrayBuffer.prototype.detached.',
+      ]);
+    }
   });
 
-  // @gate enableAsyncActions
   it(
     'useActionState preserves state if arity is the same, but different ' +
       'arguments are bound (i.e. inline closure)',
@@ -522,7 +585,7 @@ describe('ReactFlightDOMForm', () => {
       const response = ReactServerDOMClient.createFromReadableStream(
         rscStream,
         {
-          ssrManifest: {
+          serverConsumerManifest: {
             moduleMap: null,
             moduleLoading: null,
           },
@@ -552,7 +615,7 @@ describe('ReactFlightDOMForm', () => {
       const postbackResponse = ReactServerDOMClient.createFromReadableStream(
         postbackRscStream,
         {
-          ssrManifest: {
+          serverConsumerManifest: {
             moduleMap: null,
             moduleLoading: null,
           },
@@ -584,7 +647,7 @@ describe('ReactFlightDOMForm', () => {
       const postbackResponse2 = ReactServerDOMClient.createFromReadableStream(
         postbackRscStream2,
         {
-          ssrManifest: {
+          serverConsumerManifest: {
             moduleMap: null,
             moduleLoading: null,
           },
@@ -597,10 +660,16 @@ describe('ReactFlightDOMForm', () => {
       await readIntoContainer(postbackSsrStream2);
 
       expect(container.textContent).toBe('171');
+      if (!ArrayBuffer.prototype.hasOwnProperty('detached')) {
+        assertConsoleErrorDev([
+          'React encountered an empty buffer when writing in an environment that does not support ArrayBuffer.prototype.detached. ' +
+            'This could be a security issue if the buffer was not actually empty. ' +
+            'Please use a modern Edge runtime that supports ArrayBuffer.prototype.detached.',
+        ]);
+      }
     },
   );
 
-  // @gate enableAsyncActions
   it('useActionState does not reuse state if action signatures are different', async () => {
     // This is the same as the previous test, except instead of using bind to
     // configure the server action (i.e. a closure), it swaps the action.
@@ -643,7 +712,7 @@ describe('ReactFlightDOMForm', () => {
       webpackMap,
     );
     const response = ReactServerDOMClient.createFromReadableStream(rscStream, {
-      ssrManifest: {
+      serverConsumerManifest: {
         moduleMap: null,
         moduleLoading: null,
       },
@@ -670,7 +739,7 @@ describe('ReactFlightDOMForm', () => {
     const postbackResponse = ReactServerDOMClient.createFromReadableStream(
       postbackRscStream,
       {
-        ssrManifest: {
+        serverConsumerManifest: {
           moduleMap: null,
           moduleLoading: null,
         },
@@ -685,9 +754,15 @@ describe('ReactFlightDOMForm', () => {
     // The state should not have been preserved because the action signatures
     // are not the same.
     expect(container.textContent).toBe('111');
+    if (!ArrayBuffer.prototype.hasOwnProperty('detached')) {
+      assertConsoleErrorDev([
+        'React encountered an empty buffer when writing in an environment that does not support ArrayBuffer.prototype.detached. ' +
+          'This could be a security issue if the buffer was not actually empty. ' +
+          'Please use a modern Edge runtime that supports ArrayBuffer.prototype.detached.',
+      ]);
+    }
   });
 
-  // @gate enableAsyncActions
   it('when permalink is provided, useActionState compares that instead of the keypath', async () => {
     const serverAction = serverExports(
       async function action(prevState, formData) {
@@ -721,7 +796,7 @@ describe('ReactFlightDOMForm', () => {
       webpackMap,
     );
     const response = ReactServerDOMClient.createFromReadableStream(rscStream, {
-      ssrManifest: {
+      serverConsumerManifest: {
         moduleMap: null,
         moduleLoading: null,
       },
@@ -749,7 +824,7 @@ describe('ReactFlightDOMForm', () => {
     const postbackResponse = ReactServerDOMClient.createFromReadableStream(
       postbackRscStream,
       {
-        ssrManifest: {
+        serverConsumerManifest: {
           moduleMap: null,
           moduleLoading: null,
         },
@@ -777,7 +852,7 @@ describe('ReactFlightDOMForm', () => {
     const postbackResponse2 = ReactServerDOMClient.createFromReadableStream(
       postbackRscStream2,
       {
-        ssrManifest: {
+        serverConsumerManifest: {
           moduleMap: null,
           moduleLoading: null,
         },
@@ -793,7 +868,6 @@ describe('ReactFlightDOMForm', () => {
     expect(container.textContent).toBe('1');
   });
 
-  // @gate enableAsyncActions
   it('useActionState can change the action URL with the `permalink` argument', async () => {
     const serverAction = serverExports(function action(prevState) {
       return {state: prevState.count + 1};
@@ -821,7 +895,7 @@ describe('ReactFlightDOMForm', () => {
       webpackMap,
     );
     const response = ReactServerDOMClient.createFromReadableStream(rscStream, {
-      ssrManifest: {
+      serverConsumerManifest: {
         moduleMap: null,
         moduleLoading: null,
       },
@@ -836,9 +910,15 @@ describe('ReactFlightDOMForm', () => {
     expect(stateSpan.textContent).toBe('Count: 1');
 
     expect(form.action).toBe('http://localhost/permalink');
+    if (!ArrayBuffer.prototype.hasOwnProperty('detached')) {
+      assertConsoleErrorDev([
+        'React encountered an empty buffer when writing in an environment that does not support ArrayBuffer.prototype.detached. ' +
+          'This could be a security issue if the buffer was not actually empty. ' +
+          'Please use a modern Edge runtime that supports ArrayBuffer.prototype.detached.',
+      ]);
+    }
   });
 
-  // @gate enableAsyncActions
   it('useActionState `permalink` is coerced to string', async () => {
     const serverAction = serverExports(function action(prevState) {
       return {state: prevState.count + 1};
@@ -874,7 +954,7 @@ describe('ReactFlightDOMForm', () => {
       webpackMap,
     );
     const response = ReactServerDOMClient.createFromReadableStream(rscStream, {
-      ssrManifest: {
+      serverConsumerManifest: {
         moduleMap: null,
         moduleLoading: null,
       },
@@ -889,9 +969,15 @@ describe('ReactFlightDOMForm', () => {
     expect(stateSpan.textContent).toBe('Count: 1');
 
     expect(form.action).toBe('http://localhost/permalink');
+    if (!ArrayBuffer.prototype.hasOwnProperty('detached')) {
+      assertConsoleErrorDev([
+        'React encountered an empty buffer when writing in an environment that does not support ArrayBuffer.prototype.detached. ' +
+          'This could be a security issue if the buffer was not actually empty. ' +
+          'Please use a modern Edge runtime that supports ArrayBuffer.prototype.detached.',
+      ]);
+    }
   });
 
-  // @gate enableAsyncActions
   it('useActionState can return JSX state during MPA form submission', async () => {
     const serverAction = serverExports(
       async function action(prevState, formData) {
@@ -911,7 +997,7 @@ describe('ReactFlightDOMForm', () => {
       webpackMap,
     );
     const response = ReactServerDOMClient.createFromReadableStream(rscStream, {
-      ssrManifest: {
+      serverConsumerManifest: {
         moduleMap: null,
         moduleLoading: null,
       },
@@ -937,7 +1023,7 @@ describe('ReactFlightDOMForm', () => {
       const postbackResponse = ReactServerDOMClient.createFromReadableStream(
         postbackRscStream,
         {
-          ssrManifest: {
+          serverConsumerManifest: {
             moduleMap: null,
             moduleLoading: null,
           },
@@ -950,16 +1036,119 @@ describe('ReactFlightDOMForm', () => {
       await readIntoContainer(postbackSsrStream);
     }
 
-    await expect(submitTheForm).toErrorDev(
-      'Warning: Failed to serialize an action for progressive enhancement:\n' +
-        'Error: React Element cannot be passed to Server Functions from the Client without a temporary reference set. Pass a TemporaryReferenceSet to the options.\n' +
-        '  [<div/>]\n' +
-        '   ^^^^^^',
-    );
+    await submitTheForm();
+    if (ArrayBuffer.prototype.hasOwnProperty('detached')) {
+      assertConsoleErrorDev([
+        'Failed to serialize an action for progressive enhancement:\n' +
+          'Error: React Element cannot be passed to Server Functions from the Client without a temporary reference set. Pass a TemporaryReferenceSet to the options.\n' +
+          '  [<div/>]\n' +
+          '   ^^^^^^' +
+          '\n    in <stack>',
+      ]);
+    } else {
+      assertConsoleErrorDev([
+        'React encountered an empty buffer when writing in an environment that does not support ArrayBuffer.prototype.detached. ' +
+          'This could be a security issue if the buffer was not actually empty. ' +
+          'Please use a modern Edge runtime that supports ArrayBuffer.prototype.detached.',
+        'Failed to serialize an action for progressive enhancement:\n' +
+          'Error: React Element cannot be passed to Server Functions from the Client without a temporary reference set. Pass a TemporaryReferenceSet to the options.\n' +
+          '  [<div/>]\n' +
+          '   ^^^^^^' +
+          '\n    in <stack>',
+      ]);
+    }
 
     // The error message was returned as JSX.
     const form2 = container.getElementsByTagName('form')[0];
     expect(form2.textContent).toBe('error message');
     expect(form2.firstChild.tagName).toBe('DIV');
+  });
+
+  it('useActionState can return binary state during MPA form submission', async () => {
+    const serverAction = serverExports(
+      async function action(prevState, formData) {
+        return new Blob([new Uint8Array([104, 105])]);
+      },
+    );
+
+    let blob;
+
+    function Form({action}) {
+      const [errorMsg, dispatch] = useActionState(action, null);
+      let text;
+      if (errorMsg) {
+        blob = errorMsg;
+        text = React.use(blob.text());
+      }
+      return <form action={dispatch}>{text}</form>;
+    }
+
+    const FormRef = await clientExports(Form);
+
+    const rscStream = ReactServerDOMServer.renderToReadableStream(
+      <FormRef action={serverAction} />,
+      webpackMap,
+    );
+    const response = ReactServerDOMClient.createFromReadableStream(rscStream, {
+      serverConsumerManifest: {
+        moduleMap: null,
+        moduleLoading: null,
+      },
+    });
+    const ssrStream = await ReactDOMServer.renderToReadableStream(response);
+    await readIntoContainer(ssrStream);
+
+    const form1 = container.getElementsByTagName('form')[0];
+    expect(form1.textContent).toBe('');
+
+    async function submitTheForm() {
+      const form = container.getElementsByTagName('form')[0];
+      const {formState} = await submit(form);
+
+      // Simulate an MPA form submission by resetting the container and
+      // rendering again.
+      container.innerHTML = '';
+
+      const postbackRscStream = ReactServerDOMServer.renderToReadableStream(
+        {formState, root: <FormRef action={serverAction} />},
+        webpackMap,
+      );
+      const postbackResponse =
+        await ReactServerDOMClient.createFromReadableStream(postbackRscStream, {
+          serverConsumerManifest: {
+            moduleMap: null,
+            moduleLoading: null,
+          },
+        });
+      const postbackSsrStream = await ReactDOMServer.renderToReadableStream(
+        postbackResponse.root,
+        {formState: postbackResponse.formState},
+      );
+      await readIntoContainer(postbackSsrStream);
+    }
+
+    await submitTheForm();
+    if (ArrayBuffer.prototype.hasOwnProperty('detached')) {
+      assertConsoleErrorDev([
+        'Failed to serialize an action for progressive enhancement:\n' +
+          'Error: File/Blob fields are not yet supported in progressive forms. Will fallback to client hydration.' +
+          '\n    in <stack>',
+      ]);
+    } else {
+      assertConsoleErrorDev([
+        'React encountered an empty buffer when writing in an environment that does not support ArrayBuffer.prototype.detached. ' +
+          'This could be a security issue if the buffer was not actually empty. ' +
+          'Please use a modern Edge runtime that supports ArrayBuffer.prototype.detached.',
+        'Failed to serialize an action for progressive enhancement:\n' +
+          'Error: File/Blob fields are not yet supported in progressive forms. Will fallback to client hydration.' +
+          '\n    in <stack>',
+      ]);
+    }
+
+    expect(blob instanceof Blob).toBe(true);
+    expect(blob.size).toBe(2);
+
+    const form2 = container.getElementsByTagName('form')[0];
+    expect(form2.textContent).toBe('hi');
   });
 });

@@ -13,6 +13,7 @@ export type ServerReference<T: Function> = T & {
   $$typeof: symbol,
   $$id: string,
   $$bound: null | Array<ReactClientValue>,
+  $$location?: Error,
 };
 
 // eslint-disable-next-line no-unused-vars
@@ -62,39 +63,117 @@ const FunctionBind = Function.prototype.bind;
 // $FlowFixMe[method-unbinding]
 const ArraySlice = Array.prototype.slice;
 function bind(this: ServerReference<any>): any {
-  // $FlowFixMe[unsupported-syntax]
+  // $FlowFixMe[incompatible-type]
   const newFn = FunctionBind.apply(this, arguments);
   if (this.$$typeof === SERVER_REFERENCE_TAG) {
+    if (__DEV__) {
+      const thisBind = arguments[0];
+      if (thisBind != null) {
+        console.error(
+          'Cannot bind "this" of a Server Action. Pass null or undefined as the first argument to .bind().',
+        );
+      }
+    }
     const args = ArraySlice.call(arguments, 1);
-    return Object.defineProperties((newFn: any), {
-      $$typeof: {value: SERVER_REFERENCE_TAG},
-      $$id: {value: this.$$id},
-      $$bound: {value: this.$$bound ? this.$$bound.concat(args) : args},
-      bind: {value: bind},
-    });
+    const $$typeof = {value: SERVER_REFERENCE_TAG};
+    const $$id = {value: this.$$id};
+    const $$bound = {value: this.$$bound ? this.$$bound.concat(args) : args};
+    return Object.defineProperties(
+      newFn as any,
+      (__DEV__
+        ? {
+            $$typeof,
+            $$id,
+            $$bound,
+            $$location: {
+              value: this.$$location,
+              configurable: true,
+            },
+            bind: {value: bind, configurable: true},
+          }
+        : {
+            $$typeof,
+            $$id,
+            $$bound,
+            bind: {value: bind, configurable: true},
+          }) as PropertyDescriptorMap,
+    );
   }
   return newFn;
 }
+
+const serverReferenceToString = {
+  value: () => 'function () { [omitted code] }',
+  configurable: true,
+  writable: true,
+};
 
 export function registerServerReference<T: Function>(
   reference: T,
   id: string,
   exportName: null | string,
 ): ServerReference<T> {
-  return Object.defineProperties((reference: any), {
+  const $$typeof = {value: SERVER_REFERENCE_TAG};
+  const $$id = {
+    value: exportName === null ? id : id + '#' + exportName,
+    configurable: true,
+  };
+  const $$bound = {value: null, configurable: true};
+  return Object.defineProperties(
+    reference as any,
+    (__DEV__
+      ? {
+          $$typeof,
+          $$id,
+          $$bound,
+          $$location: {
+            value: Error('react-stack-top-frame'),
+            configurable: true,
+          },
+          bind: {value: bind, configurable: true},
+          toString: serverReferenceToString,
+        }
+      : {
+          $$typeof,
+          $$id,
+          $$bound,
+          bind: {value: bind, configurable: true},
+          toString: serverReferenceToString,
+        }) as PropertyDescriptorMap,
+  );
+}
+
+export type ServerObjectReference<T> = T & {
+  $$typeof: symbol,
+  $$id: string,
+};
+
+export function registerServerObjectReference<T>(
+  reference: T,
+  id: string,
+  exportName: null | string,
+): ServerObjectReference<T> {
+  if (__DEV__) {
+    if (typeof reference === 'function') {
+      console.error(
+        'registerServerObjectReference: The reference is a function. Use ' +
+          'registerServerReference to register a function as a Server ' +
+          'Reference.',
+      );
+    }
+  }
+  return Object.defineProperties(reference as any, {
     $$typeof: {value: SERVER_REFERENCE_TAG},
     $$id: {
       value: exportName === null ? id : id + '#' + exportName,
       configurable: true,
     },
-    $$bound: {value: null, configurable: true},
-    bind: {value: bind, configurable: true},
   });
 }
 
 const PROMISE_PROTOTYPE = Promise.prototype;
 
-const deepProxyHandlers = {
+const deepProxyHandlers: Proxy$traps<mixed> = {
   get: function (
     target: Function,
     name: string | symbol,
@@ -118,6 +197,9 @@ const deepProxyHandlers = {
       // reference.
       case 'defaultProps':
         return undefined;
+      // React looks for debugInfo on thenables.
+      case '_debugInfo':
+        return undefined;
       // Avoid this attempting to be serialized.
       case 'toJSON':
         return undefined;
@@ -128,10 +210,14 @@ const deepProxyHandlers = {
         // $FlowFixMe[prop-missing]
         return Object.prototype[Symbol.toStringTag];
       case 'Provider':
+        // Context.Provider === Context in React, so return the same reference.
+        // This allows server components to render <ClientContext.Provider>
+        // which will be serialized and executed on the client.
+        return receiver;
+      case 'then':
         throw new Error(
-          `Cannot render a Client Context Provider on the Server. ` +
-            `Instead, you can export a Client Component wrapper ` +
-            `that itself renders a Client Context Provider.`,
+          `Cannot await or return from a thenable. ` +
+            `You cannot await a client module from a server component.`,
         );
     }
     // eslint-disable-next-line react-internal/safe-string-coercion
@@ -162,6 +248,9 @@ function getReference(target: Function, name: string | symbol): $FlowFixMe {
     // reference.
     case 'defaultProps':
       return undefined;
+    // React looks for debugInfo on thenables.
+    case '_debugInfo':
+      return undefined;
     // Avoid this attempting to be serialized.
     case 'toJSON':
       return undefined;
@@ -176,14 +265,14 @@ function getReference(target: Function, name: string | symbol): $FlowFixMe {
       // an ESM compat module but then we'll check again on the client.
       const moduleId = target.$$id;
       target.default = registerClientReferenceImpl(
-        (function () {
+        function () {
           throw new Error(
             `Attempted to call the default export of ${moduleId} from the server ` +
               `but it's on the client. It's not possible to invoke a client function from ` +
               `the server, it can only be rendered as a Component or passed to props of a ` +
               `Client Component.`,
           );
-        }: any),
+        } as any,
         target.$$id + '#',
         target.$$async,
       );
@@ -199,7 +288,9 @@ function getReference(target: Function, name: string | symbol): $FlowFixMe {
         // the client.
 
         const clientReference: ClientReference<any> =
-          registerClientReferenceImpl(({}: any), target.$$id, true);
+          registerClientReferenceImpl({} as any, target.$$id, true);
+        // $FlowFixMe[incompatible-variance]
+        // $FlowFixMe[incompatible-type]
         const proxy = new Proxy(clientReference, proxyHandlers);
 
         // Treat this as a resolved Promise for React's use()
@@ -207,10 +298,10 @@ function getReference(target: Function, name: string | symbol): $FlowFixMe {
         target.value = proxy;
 
         const then = (target.then = registerClientReferenceImpl(
-          (function then(resolve, reject: any) {
+          function then(resolve, reject: any) {
             // Expose to React.
             return Promise.resolve(resolve(proxy));
-          }: any),
+          } as any,
           // If this is not used as a Promise but is treated as a reference to a `.then`
           // export then we should treat it as a reference to that name.
           target.$$id + '#then',
@@ -233,20 +324,18 @@ function getReference(target: Function, name: string | symbol): $FlowFixMe {
   let cachedReference = target[name];
   if (!cachedReference) {
     const reference: ClientReference<any> = registerClientReferenceImpl(
-      (function () {
+      function () {
         throw new Error(
           // eslint-disable-next-line react-internal/safe-string-coercion
-          `Attempted to call ${String(name)}() from the server but ${String(
-            name,
-          )} is on the client. ` +
+          `Attempted to call ${String(name)}() from the server but ${String(name)} is on the client. ` +
             `It's not possible to invoke a client function from the server, it can ` +
             `only be rendered as a Component or passed to props of a Client Component.`,
         );
-      }: any),
+      } as any,
       target.$$id + '#' + name,
       target.$$async,
     );
-    Object.defineProperty((reference: any), 'name', {value: name});
+    Object.defineProperty(reference as any, 'name', {value: name});
     cachedReference = target[name] = new Proxy(reference, deepProxyHandlers);
   }
   return cachedReference;
@@ -289,10 +378,13 @@ export function createClientModuleProxy<T>(
   moduleId: string,
 ): ClientReference<T> {
   const clientReference: ClientReference<T> = registerClientReferenceImpl(
-    ({}: any),
+    {} as any,
     // Represents the whole Module object instead of a particular import.
     moduleId,
     false,
   );
+  // $FlowFixMe[incompatible-variance]
+  // $FlowFixMe[incompatible-type]
+  // $FlowFixMe[incompatible-exact]
   return new Proxy(clientReference, proxyHandlers);
 }

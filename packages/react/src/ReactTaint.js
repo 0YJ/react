@@ -7,7 +7,7 @@
  * @flow
  */
 
-import {enableTaint, enableBinaryFlight} from 'shared/ReactFeatureFlags';
+import {enableTaint} from 'shared/ReactFeatureFlags';
 
 import getPrototypeOf from 'shared/getPrototypeOf';
 
@@ -63,6 +63,7 @@ export function taintUniqueValue(
   // eslint-disable-next-line react-internal/safe-string-coercion
   message = '' + (message || defaultMessage);
   if (
+    // $FlowFixMe[invalid-compare]
     lifetime === null ||
     (typeof lifetime !== 'object' && typeof lifetime !== 'function')
   ) {
@@ -76,8 +77,8 @@ export function taintUniqueValue(
     // Use as is.
     entryValue = value;
   } else if (
-    enableBinaryFlight &&
-    (value instanceof TypedArrayConstructor || value instanceof DataView)
+    value instanceof TypedArrayConstructor ||
+    value instanceof DataView
   ) {
     // For now, we just convert binary data to a string so that we can just use the native
     // hashing in the Map implementation. It doesn't really matter what form the string
@@ -86,6 +87,7 @@ export function taintUniqueValue(
     TaintRegistryByteLengths.add(value.byteLength);
     entryValue = binaryToComparableString(value);
   } else {
+    // $FlowFixMe[invalid-compare]
     const kind = value === null ? 'null' : typeof value;
     if (kind === 'object' || kind === 'function') {
       throw new Error(
@@ -127,6 +129,7 @@ export function taintObjectReference(
     );
   }
   if (
+    // $FlowFixMe[invalid-compare]
     object === null ||
     (typeof object !== 'object' && typeof object !== 'function')
   ) {

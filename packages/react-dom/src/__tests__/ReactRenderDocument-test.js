@@ -67,6 +67,7 @@ describe('rendering React components at document', () => {
 
       const markup = ReactDOMServer.renderToString(<Root hello="world" />);
       expect(markup).not.toContain('DOCTYPE');
+      expect(markup).not.toContain('rel="expect"');
       const testDocument = getTestDocument(markup);
       const body = testDocument.body;
 
@@ -115,8 +116,8 @@ describe('rendering React components at document', () => {
       expect(testDocument.firstChild).toBe(originalDocEl);
       expect(testDocument.head).toBe(originalHead);
       expect(testDocument.body).toBe(originalBody);
-      expect(originalBody.firstChild).toEqual(null);
-      expect(originalHead.firstChild).toEqual(null);
+      expect(originalBody.innerHTML).toBe('');
+      expect(originalHead.innerHTML).toBe('');
     });
 
     it('should not be able to switch root constructors', async () => {
@@ -247,6 +248,93 @@ describe('rendering React components at document', () => {
       expect(container.textContent).toBe('parsnip');
     });
 
+    it('removes hoisted <title> when hiding an Activity boundary', async () => {
+      const Activity = React.Activity;
+
+      function App({mode, titleText}) {
+        return (
+          <html>
+            <head>
+              <Activity mode={mode}>
+                <title>{titleText}</title>
+              </Activity>
+            </head>
+            <body>Hello</body>
+          </html>
+        );
+      }
+
+      const testDocument = getTestDocument(
+        '<!doctype html><html><head></head><body></body></html>',
+      );
+      const root = ReactDOMClient.createRoot(testDocument);
+
+      await act(() => root.render(<App mode="visible" titleText="A" />));
+      expect(testDocument.head.querySelector('title').textContent).toBe('A');
+
+      await act(() => root.render(<App mode="hidden" titleText="A" />));
+      expect(testDocument.head.querySelector('title')).toBe(null);
+
+      await act(() => root.render(<App mode="visible" titleText="B" />));
+      expect(testDocument.head.querySelector('title').textContent).toBe('B');
+    });
+
+    it('does not unmount a hoistable that was never mounted when reappearing', async () => {
+      const Activity = React.Activity;
+
+      function App({mode, showTitle}) {
+        return (
+          <html>
+            <head>
+              <Activity mode={mode}>
+                {showTitle ? <title>Title</title> : null}
+              </Activity>
+            </head>
+            <body>Hello</body>
+          </html>
+        );
+      }
+
+      const testDocument = getTestDocument(
+        '<!doctype html><html><head></head><body></body></html>',
+      );
+      const root = ReactDOMClient.createRoot(testDocument);
+
+      await act(() => root.render(<App mode="hidden" showTitle={true} />));
+      expect(testDocument.head.querySelector('title')).toBe(null);
+
+      await act(() => root.render(<App mode="visible" showTitle={false} />));
+      expect(testDocument.head.querySelector('title')).toBe(null);
+    });
+
+    it('removes hoistables deleted in the same commit that hides an Activity', async () => {
+      const Activity = React.Activity;
+
+      function App({mode, showTitle}) {
+        return (
+          <html>
+            <head>
+              <Activity mode={mode}>
+                {showTitle ? <title>Title</title> : null}
+              </Activity>
+            </head>
+            <body>Hello</body>
+          </html>
+        );
+      }
+
+      const testDocument = getTestDocument(
+        '<!doctype html><html><head></head><body></body></html>',
+      );
+      const root = ReactDOMClient.createRoot(testDocument);
+
+      await act(() => root.render(<App mode="visible" showTitle={true} />));
+      expect(testDocument.head.querySelector('title')).not.toBe(null);
+
+      await act(() => root.render(<App mode="hidden" showTitle={false} />));
+      expect(testDocument.head.querySelector('title')).toBe(null);
+    });
+
     it('should give helpful errors on state desync', async () => {
       class Component extends React.Component {
         render() {
@@ -266,47 +354,27 @@ describe('rendering React components at document', () => {
       );
       const testDocument = getTestDocument(markup);
 
-      const favorSafetyOverHydrationPerf = gate(
-        flags => flags.favorSafetyOverHydrationPerf,
-      );
-      expect(() => {
-        ReactDOM.flushSync(() => {
-          ReactDOMClient.hydrateRoot(
-            testDocument,
-            <Component text="Hello world" />,
-            {
-              onRecoverableError: error => {
-                Scheduler.log(
-                  'onRecoverableError: ' + normalizeError(error.message),
-                );
-                if (error.cause) {
-                  Scheduler.log(
-                    'Cause: ' + normalizeError(error.cause.message),
-                  );
-                }
-              },
+      ReactDOM.flushSync(() => {
+        ReactDOMClient.hydrateRoot(
+          testDocument,
+          <Component text="Hello world" />,
+          {
+            onRecoverableError: error => {
+              Scheduler.log(
+                'onRecoverableError: ' + normalizeError(error.message),
+              );
+              if (error.cause) {
+                Scheduler.log('Cause: ' + normalizeError(error.cause.message));
+              }
             },
-          );
-        });
-      }).toErrorDev(
-        favorSafetyOverHydrationPerf
-          ? []
-          : [
-              "Warning: A tree hydrated but some attributes of the server rendered HTML didn't match the client properties.",
-            ],
-        {withoutStack: true},
-      );
+          },
+        );
+      });
 
-      assertLog(
-        favorSafetyOverHydrationPerf
-          ? [
-              "onRecoverableError: Hydration failed because the server rendered HTML didn't match the client.",
-            ]
-          : [],
-      );
-      expect(testDocument.body.innerHTML).toBe(
-        favorSafetyOverHydrationPerf ? 'Hello world' : 'Goodbye world',
-      );
+      assertLog([
+        "onRecoverableError: Hydration failed because the server rendered text didn't match the client.",
+      ]);
+      expect(testDocument.body.innerHTML).toBe('Hello world');
     });
 
     it('should render w/ no markup to full document', async () => {

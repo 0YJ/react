@@ -6,6 +6,7 @@
  */
 
 /* eslint-disable react-internal/no-production-logging */
+
 const chalk = require('chalk');
 const util = require('util');
 const shouldIgnoreConsoleError = require('./shouldIgnoreConsoleError');
@@ -19,19 +20,7 @@ const loggedErrors = (global.__loggedErrors = global.__loggedErrors || []);
 const loggedWarns = (global.__loggedWarns = global.__loggedWarns || []);
 const loggedLogs = (global.__loggedLogs = global.__loggedLogs || []);
 
-// TODO: delete these after code modding away from toWarnDev.
-const unexpectedErrorCallStacks = (global.__unexpectedErrorCallStacks =
-  global.__unexpectedErrorCallStacks || []);
-const unexpectedWarnCallStacks = (global.__unexpectedWarnCallStacks =
-  global.__unexpectedWarnCallStacks || []);
-const unexpectedLogCallStacks = (global.__unexpectedLogCallStacks =
-  global.__unexpectedLogCallStacks || []);
-
-const patchConsoleMethod = (
-  methodName,
-  unexpectedConsoleCallStacks,
-  logged,
-) => {
+const patchConsoleMethod = (methodName, logged) => {
   const newMethod = function (format, ...args) {
     // Ignore uncaught errors reported by jsdom
     // and React addendums because they're too noisy.
@@ -44,14 +33,25 @@ const patchConsoleMethod = (
       return;
     }
 
-    // Capture the call stack now so we can warn about it later.
-    // The call stack has helpful information for the test author.
-    // Don't throw yet though b'c it might be accidentally caught and suppressed.
-    const stack = new Error().stack;
-    unexpectedConsoleCallStacks.push([
-      stack.slice(stack.indexOf('\n') + 1),
-      util.format(format, ...args),
-    ]);
+    // Append Component Stacks. Simulates a framework or DevTools appending them.
+    if (
+      typeof format === 'string' &&
+      (methodName === 'error' || methodName === 'warn')
+    ) {
+      const React = require('react');
+
+      // Ideally we could remove this check, but we have some tests like
+      // useSyncExternalStoreShared-test that tests against React 17,
+      // which doesn't have the captureOwnerStack method.
+      if (React.captureOwnerStack) {
+        const stack = React.captureOwnerStack();
+        if (stack) {
+          format += '%s';
+          args.push(stack);
+        }
+      }
+    }
+
     logged.push([format, ...args]);
   };
 
@@ -60,123 +60,40 @@ const patchConsoleMethod = (
   return newMethod;
 };
 
-const flushUnexpectedConsoleCalls = (
-  mockMethod,
-  methodName,
-  expectedMatcher,
-  unexpectedConsoleCallStacks,
-) => {
-  if (
-    console[methodName] !== mockMethod &&
-    !jest.isMockFunction(console[methodName])
-  ) {
-    // throw new Error(
-    //  `Test did not tear down console.${methodName} mock properly.`
-    // );
-  }
-  if (unexpectedConsoleCallStacks.length > 0) {
-    const messages = unexpectedConsoleCallStacks.map(
-      ([stack, message]) =>
-        `${chalk.red(message)}\n` +
-        `${stack
-          .split('\n')
-          .map(line => chalk.gray(line))
-          .join('\n')}`,
-    );
-
-    const type = methodName === 'log' ? 'log' : 'warning';
-    const message =
-      `Expected test not to call ${chalk.bold(
-        `console.${methodName}()`,
-      )}.\n\n` +
-      `If the ${type} is expected, test for it explicitly by:\n` +
-      `1. Using ${chalk.bold(expectedMatcher + '()')} or...\n` +
-      `2. Mock it out using ${chalk.bold(
-        'spyOnDev',
-      )}(console, '${methodName}') or ${chalk.bold(
-        'spyOnProd',
-      )}(console, '${methodName}'), and test that the ${type} occurs.`;
-
-    throw new Error(`${message}\n\n${messages.join('\n\n')}`);
-  }
-};
-
-let errorMethod;
-let warnMethod;
 let logMethod;
 export function patchConsoleMethods({includeLog} = {includeLog: false}) {
-  errorMethod = patchConsoleMethod(
-    'error',
-    unexpectedErrorCallStacks,
-    loggedErrors,
-  );
-  warnMethod = patchConsoleMethod(
-    'warn',
-    unexpectedWarnCallStacks,
-    loggedWarns,
-  );
+  patchConsoleMethod('error', loggedErrors);
+  patchConsoleMethod('warn', loggedWarns);
 
   // Only assert console.log isn't called in CI so you can debug tests in DEV.
   // The matchers will still work in DEV, so you can assert locally.
   if (includeLog) {
-    logMethod = patchConsoleMethod('log', unexpectedLogCallStacks, loggedLogs);
+    logMethod = patchConsoleMethod('log', loggedLogs);
   }
-}
-
-export function flushAllUnexpectedConsoleCalls() {
-  flushUnexpectedConsoleCalls(
-    errorMethod,
-    'error',
-    'assertConsoleErrorDev',
-    unexpectedErrorCallStacks,
-  );
-  flushUnexpectedConsoleCalls(
-    warnMethod,
-    'warn',
-    'assertConsoleWarnDev',
-    unexpectedWarnCallStacks,
-  );
-  if (logMethod) {
-    flushUnexpectedConsoleCalls(
-      logMethod,
-      'log',
-      'assertConsoleLogDev',
-      unexpectedLogCallStacks,
-    );
-    unexpectedLogCallStacks.length = 0;
-  }
-  unexpectedErrorCallStacks.length = 0;
-  unexpectedWarnCallStacks.length = 0;
 }
 
 export function resetAllUnexpectedConsoleCalls() {
   loggedErrors.length = 0;
   loggedWarns.length = 0;
-  unexpectedErrorCallStacks.length = 0;
-  unexpectedWarnCallStacks.length = 0;
   if (logMethod) {
     loggedLogs.length = 0;
-    unexpectedLogCallStacks.length = 0;
   }
 }
 
 export function clearLogs() {
   const logs = Array.from(loggedLogs);
-  unexpectedLogCallStacks.length = 0;
   loggedLogs.length = 0;
   return logs;
 }
 
 export function clearWarnings() {
   const warnings = Array.from(loggedWarns);
-  unexpectedWarnCallStacks.length = 0;
   loggedWarns.length = 0;
   return warnings;
 }
 
 export function clearErrors() {
   const errors = Array.from(loggedErrors);
-  unexpectedErrorCallStacks.length = 0;
   loggedErrors.length = 0;
   return errors;
 }
@@ -204,7 +121,7 @@ export function assertConsoleLogsCleared() {
     if (warnings.length > 0) {
       message += `\nconsole.warn was called without assertConsoleWarnDev:\n${diff(
         '',
-        warnings.join('\n'),
+        warnings.map(normalizeComponentStack).join('\n'),
         {
           omitAnnotationLines: true,
         },
@@ -213,7 +130,7 @@ export function assertConsoleLogsCleared() {
     if (errors.length > 0) {
       message += `\nconsole.error was called without assertConsoleErrorDev:\n${diff(
         '',
-        errors.join('\n'),
+        errors.map(normalizeComponentStack).join('\n'),
         {
           omitAnnotationLines: true,
         },
@@ -228,7 +145,7 @@ export function assertConsoleLogsCleared() {
   }
 }
 
-function replaceComponentStack(str) {
+function normalizeCodeLocInfo(str) {
   if (typeof str !== 'string') {
     return str;
   }
@@ -239,9 +156,76 @@ function replaceComponentStack(str) {
   //  at Component (/path/filename.js:123:45)
   // React format:
   //    in Component (at filename.js:123)
-  return str.replace(/\n +(?:at|in) ([\S]+)[^\n]*.*/, function (m, name) {
-    return chalk.dim(' <component stack>');
+  return str.replace(/\n +(?:at|in) ([^(\[\n]+)[^\n]*/g, function (m, name) {
+    name = name.trim();
+    if (name.endsWith('.render')) {
+      // Class components will have the `render` method as part of their stack trace.
+      // We strip that out in our normalization to make it look more like component stacks.
+      name = name.slice(0, name.length - 7);
+    }
+    name = name.replace(/.*\/([^\/]+):\d+:\d+/, '**/$1:**:**');
+    return '\n    in ' + name + ' (at **)';
   });
+}
+
+// Expands environment placeholders like [Server] into ANSI escape sequences.
+// This allows test assertions to use a cleaner syntax like "[Server] Error:"
+// instead of the full escape sequence "\u001b[0m\u001b[7m Server \u001b[0mError:"
+function expandEnvironmentPlaceholders(str) {
+  if (typeof str !== 'string') {
+    return str;
+  }
+  // [Environment] -> ANSI escape sequence for environment badge
+  // The format is: reset + inverse + " Environment " + reset
+  return str.replace(
+    /^\[(\w+)] /g,
+    (match, env) => '\u001b[0m\u001b[7m ' + env + ' \u001b[0m',
+  );
+}
+
+// The error stack placeholder that can be used in expected messages
+const ERROR_STACK_PLACEHOLDER = '\n    in <stack>';
+// A marker used to protect the placeholder during normalization
+const ERROR_STACK_PLACEHOLDER_MARKER = '\n    in <__STACK_PLACEHOLDER__>';
+
+// Normalizes expected messages, handling special placeholders
+function normalizeExpectedMessage(str) {
+  if (typeof str !== 'string') {
+    return str;
+  }
+  // Protect the error stack placeholder from normalization
+  // (normalizeCodeLocInfo would add "(at **)" to it)
+  const hasStackPlaceholder = str.includes(ERROR_STACK_PLACEHOLDER);
+  let result = str;
+  if (hasStackPlaceholder) {
+    result = result.replace(
+      ERROR_STACK_PLACEHOLDER,
+      ERROR_STACK_PLACEHOLDER_MARKER,
+    );
+  }
+  result = normalizeCodeLocInfo(result);
+  result = expandEnvironmentPlaceholders(result);
+  if (hasStackPlaceholder) {
+    // Restore the placeholder (remove the "(at **)" that was added)
+    result = result.replace(
+      ERROR_STACK_PLACEHOLDER_MARKER + ' (at **)',
+      ERROR_STACK_PLACEHOLDER,
+    );
+  }
+  return result;
+}
+
+function normalizeComponentStack(entry) {
+  if (
+    typeof entry[0] === 'string' &&
+    entry[0].endsWith('%s') &&
+    isLikelyAComponentStack(entry[entry.length - 1])
+  ) {
+    const clone = entry.slice(0);
+    clone[clone.length - 1] = normalizeCodeLocInfo(entry[entry.length - 1]);
+    return clone;
+  }
+  return entry;
 }
 
 const isLikelyAComponentStack = message =>
@@ -249,6 +233,15 @@ const isLikelyAComponentStack = message =>
   (message.indexOf('<component stack>') > -1 ||
     message.includes('\n    in ') ||
     message.includes('\n    at '));
+
+// Error stack traces start with "*Error:" and contain "at" frames with file paths
+// Component stacks contain "in ComponentName" patterns
+// This helps validate that \n    in <stack> is used correctly
+const isLikelyAnErrorStackTrace = message =>
+  typeof message === 'string' &&
+  message.includes('Error:') &&
+  // Has "at" frames typical of error stacks (with file:line:col)
+  /\n\s+at .+\(.*:\d+:\d+\)/.test(message);
 
 export function createLogAssertion(
   consoleMethod,
@@ -297,30 +290,16 @@ export function createLogAssertion(
         }
       }
 
-      const withoutStack = options.withoutStack;
-
-      // Warn about invalid global withoutStack values.
-      if (consoleMethod === 'log' && withoutStack !== undefined) {
-        throwFormattedError(
-          `Do not pass withoutStack to assertConsoleLogDev, console.log does not have component stacks.`,
-        );
-      } else if (withoutStack !== undefined && withoutStack !== true) {
-        // withoutStack can only have a value true.
-        throwFormattedError(
-          `The second argument must be {withoutStack: true}.` +
-            `\n\nInstead received ${JSON.stringify(options)}.`,
-        );
-      }
-
       const observedLogs = clearObservedErrors();
       const receivedLogs = [];
       const missingExpectedLogs = Array.from(expectedMessages);
 
       const unexpectedLogs = [];
-      const unexpectedMissingComponentStack = [];
-      const unexpectedIncludingComponentStack = [];
+      const unexpectedMissingErrorStack = [];
+      const unexpectedIncludingErrorStack = [];
       const logsMismatchingFormat = [];
       const logsWithExtraComponentStack = [];
+      const stackTracePlaceholderMisuses = [];
 
       // Loop over all the observed logs to determine:
       //   - Which expected logs are missing
@@ -340,77 +319,17 @@ export function createLogAssertion(
         }
 
         let expectedMessage;
-        let expectedWithoutStack;
         const expectedMessageOrArray = expectedMessages[index];
-        if (
-          expectedMessageOrArray != null &&
-          Array.isArray(expectedMessageOrArray)
-        ) {
-          // Should be in the local form assert([['log', {withoutStack: true}]])
-
-          // Some validations for common mistakes.
-          if (expectedMessageOrArray.length === 1) {
-            throwFormattedError(
-              `Did you forget to remove the array around the log?` +
-                `\n\nThe expected message for ${matcherName}() must be a string or an array of length 2, but there's only one item in the array. If this is intentional, remove the extra array.`,
-            );
-          } else if (expectedMessageOrArray.length !== 2) {
-            throwFormattedError(
-              `The expected message for ${matcherName}() must be a string or an array of length 2. ` +
-                `Instead received ${expectedMessageOrArray}.`,
-            );
-          } else if (consoleMethod === 'log') {
-            // We don't expect any console.log calls to have a stack.
-            throwFormattedError(
-              `Do not pass withoutStack to assertConsoleLogDev logs, console.log does not have component stacks.`,
-            );
-          }
-
-          // Format is correct, check the values.
-          const currentExpectedMessage = expectedMessageOrArray[0];
-          const currentExpectedOptions = expectedMessageOrArray[1];
-          if (
-            typeof currentExpectedMessage !== 'string' ||
-            typeof currentExpectedOptions !== 'object' ||
-            currentExpectedOptions.withoutStack !== true
-          ) {
-            throwFormattedError(
-              `Log entries that are arrays must be of the form [string, {withoutStack: true}]` +
-                `\n\nInstead received [${typeof currentExpectedMessage}, ${JSON.stringify(
-                  currentExpectedOptions,
-                )}].`,
-            );
-          }
-
-          expectedMessage = replaceComponentStack(currentExpectedMessage);
-          expectedWithoutStack = expectedMessageOrArray[1].withoutStack;
-        } else if (typeof expectedMessageOrArray === 'string') {
-          // Should be in the form assert(['log']) or assert(['log'], {withoutStack: true})
-          expectedMessage = replaceComponentStack(expectedMessageOrArray[0]);
-          if (consoleMethod === 'log') {
-            expectedWithoutStack = true;
-          } else {
-            expectedWithoutStack = withoutStack;
-          }
-        } else if (
-          typeof expectedMessageOrArray === 'object' &&
-          expectedMessageOrArray != null &&
-          expectedMessageOrArray.withoutStack != null
-        ) {
-          // Special case for common case of a wrong withoutStack value.
-          throwFormattedError(
-            `Did you forget to wrap a log with withoutStack in an array?` +
-              `\n\nThe expected message for ${matcherName}() must be a string or an array of length 2.` +
-              `\n\nInstead received ${JSON.stringify(expectedMessageOrArray)}.`,
-          );
+        if (typeof expectedMessageOrArray === 'string') {
+          expectedMessage = normalizeExpectedMessage(expectedMessageOrArray);
         } else if (expectedMessageOrArray != null) {
           throwFormattedError(
-            `The expected message for ${matcherName}() must be a string or an array of length 2. ` +
+            `The expected message for ${matcherName}() must be a string. ` +
               `Instead received ${JSON.stringify(expectedMessageOrArray)}.`,
           );
         }
 
-        const normalizedMessage = replaceComponentStack(message);
+        const normalizedMessage = normalizeCodeLocInfo(message);
         receivedLogs.push(normalizedMessage);
 
         // Check the number of %s interpolations.
@@ -418,13 +337,18 @@ export function createLogAssertion(
         let argIndex = 0;
         // console.* could have been called with a non-string e.g. `console.error(new Error())`
         // eslint-disable-next-line react-internal/safe-string-coercion
-        String(format).replace(/%s/g, () => argIndex++);
+        String(format).replace(/%s|%c|%o/g, () => argIndex++);
         if (argIndex !== args.length) {
-          logsMismatchingFormat.push({
-            format,
-            args,
-            expectedArgCount: argIndex,
-          });
+          if (format.includes('%c%s')) {
+            // We intentionally use mismatching formatting when printing badging because we don't know
+            // the best default to use for different types because the default varies by platform.
+          } else {
+            logsMismatchingFormat.push({
+              format,
+              args,
+              expectedArgCount: argIndex,
+            });
+          }
         }
 
         // Check for extra component stacks
@@ -439,16 +363,79 @@ export function createLogAssertion(
         }
 
         // Main logic to check if log is expected, with the component stack.
-        if (
-          normalizedMessage === expectedMessage ||
-          normalizedMessage.includes(expectedMessage)
-        ) {
-          if (isLikelyAComponentStack(normalizedMessage)) {
-            if (expectedWithoutStack === true) {
-              unexpectedIncludingComponentStack.push(normalizedMessage);
+        // Check for exact match OR if the message matches with a component stack appended
+        let matchesExpectedMessage = false;
+        let expectsErrorStack = false;
+        const hasErrorStack = isLikelyAnErrorStackTrace(message);
+
+        if (typeof expectedMessage === 'string') {
+          if (normalizedMessage === expectedMessage) {
+            matchesExpectedMessage = true;
+          } else if (expectedMessage.includes('\n    in <stack>')) {
+            expectsErrorStack = true;
+            // \n    in <stack> is ONLY for JavaScript Error stack traces (e.g., "Error: message\n  at fn (file.js:1:2)")
+            // NOT for React component stacks (e.g., "\n    in ComponentName (at **)").
+            // Validate that the actual message looks like an error stack trace.
+            if (!hasErrorStack) {
+              // The actual message doesn't look like an error stack trace.
+              // This is likely a misuse - someone used \n    in <stack> for a component stack.
+              stackTracePlaceholderMisuses.push({
+                expected: expectedMessage,
+                received: normalizedMessage,
+              });
             }
-          } else if (expectedWithoutStack !== true) {
-            unexpectedMissingComponentStack.push(normalizedMessage);
+
+            const expectedMessageWithoutStack = expectedMessage.replace(
+              '\n    in <stack>',
+              '',
+            );
+            if (normalizedMessage.startsWith(expectedMessageWithoutStack)) {
+              // Remove the stack trace
+              const remainder = normalizedMessage.slice(
+                expectedMessageWithoutStack.length,
+              );
+
+              // After normalization, both error stacks and component stacks look like
+              // component stacks (at frames are converted to "in ... (at **)" format).
+              // So we check isLikelyAComponentStack for matching purposes.
+              if (isLikelyAComponentStack(remainder)) {
+                const messageWithoutStack = normalizedMessage.replace(
+                  remainder,
+                  '',
+                );
+                if (messageWithoutStack === expectedMessageWithoutStack) {
+                  matchesExpectedMessage = true;
+                }
+              } else if (remainder === '') {
+                // \n    in <stack> was expected but there's no stack at all
+                matchesExpectedMessage = true;
+              }
+            } else if (normalizedMessage === expectedMessageWithoutStack) {
+              // \n    in <stack> was expected but actual has no stack at all (exact match without stack)
+              matchesExpectedMessage = true;
+            }
+          } else if (
+            hasErrorStack &&
+            !expectedMessage.includes('\n    in <stack>') &&
+            normalizedMessage.startsWith(expectedMessage)
+          ) {
+            matchesExpectedMessage = true;
+          }
+        }
+
+        if (matchesExpectedMessage) {
+          // Check for unexpected/missing error stacks
+          if (hasErrorStack && !expectsErrorStack) {
+            // Error stack is present but \n    in <stack> was not in the expected message
+            unexpectedIncludingErrorStack.push(normalizedMessage);
+          } else if (
+            expectsErrorStack &&
+            !hasErrorStack &&
+            !isLikelyAComponentStack(normalizedMessage)
+          ) {
+            // \n    in <stack> was expected but the actual message doesn't have any stack at all
+            // (if it has a component stack, stackTracePlaceholderMisuses already handles it)
+            unexpectedMissingErrorStack.push(normalizedMessage);
           }
 
           // Found expected log, remove it from missing.
@@ -474,6 +461,21 @@ export function createLogAssertion(
         )}`;
       }
 
+      // Wrong %s formatting is a failure.
+      // This is a common mistake when creating new warnings.
+      if (logsMismatchingFormat.length > 0) {
+        throwFormattedError(
+          logsMismatchingFormat
+            .map(
+              item =>
+                `Received ${item.args.length} arguments for a message with ${
+                  item.expectedArgCount
+                } placeholders:\n  ${printReceived(item.format)}`,
+            )
+            .join('\n\n'),
+        );
+      }
+
       // Any unexpected warnings should be treated as a failure.
       if (unexpectedLogs.length > 0) {
         throwFormattedError(
@@ -488,48 +490,33 @@ export function createLogAssertion(
         );
       }
 
-      // Any logs that include a component stack but shouldn't.
-      if (unexpectedIncludingComponentStack.length > 0) {
+      // Any logs that include an error stack trace but \n    in <stack> wasn't expected.
+      if (unexpectedIncludingErrorStack.length > 0) {
         throwFormattedError(
-          `${unexpectedIncludingComponentStack
+          `${unexpectedIncludingErrorStack
             .map(
               stack =>
-                `Unexpected component stack for:\n  ${printReceived(stack)}`,
+                `Unexpected error stack trace for:\n  ${printReceived(stack)}`,
             )
             .join(
               '\n\n',
-            )}\n\nIf this ${logName()} should include a component stack, remove {withoutStack: true} from this ${logName()}.` +
-            `\nIf all ${logName()}s should include the component stack, you may need to remove {withoutStack: true} from the ${matcherName} call.`,
+            )}\n\nIf this ${logName()} should include an error stack trace, add \\n    in <stack> to your expected message ` +
+            `(e.g., "Error: message\\n    in <stack>").`,
         );
       }
 
-      // Any logs that are missing a component stack without withoutStack.
-      if (unexpectedMissingComponentStack.length > 0) {
+      // Any logs that are missing an error stack trace when \n    in <stack> was expected.
+      if (unexpectedMissingErrorStack.length > 0) {
         throwFormattedError(
-          `${unexpectedMissingComponentStack
+          `${unexpectedMissingErrorStack
             .map(
               stack =>
-                `Missing component stack for:\n  ${printReceived(stack)}`,
+                `Missing error stack trace for:\n  ${printReceived(stack)}`,
             )
             .join(
               '\n\n',
-            )}\n\nIf this ${logName()} should omit a component stack, pass [log, {withoutStack: true}].` +
-            `\nIf all ${logName()}s should omit the component stack, add {withoutStack: true} to the ${matcherName} call.`,
-        );
-      }
-
-      // Wrong %s formatting is a failure.
-      // This is a common mistake when creating new warnings.
-      if (logsMismatchingFormat.length > 0) {
-        throwFormattedError(
-          logsMismatchingFormat
-            .map(
-              item =>
-                `Received ${item.args.length} arguments for a message with ${
-                  item.expectedArgCount
-                } placeholders:\n  ${printReceived(item.format)}`,
-            )
-            .join('\n\n'),
+            )}\n\nThe expected message uses \\n    in <stack> but the actual ${logName()} doesn't include an error stack trace.` +
+            `\nIf this ${logName()} should not have an error stack trace, remove \\n    in <stack> from your expected message.`,
         );
       }
 
@@ -546,6 +533,25 @@ export function createLogAssertion(
                 )}`,
             )
             .join('\n\n'),
+        );
+      }
+
+      // Using \n    in <stack> for component stacks is a misuse.
+      // \n    in <stack> should only be used for JavaScript Error stack traces,
+      // not for React component stacks.
+      if (stackTracePlaceholderMisuses.length > 0) {
+        throwFormattedError(
+          `${stackTracePlaceholderMisuses
+            .map(
+              item =>
+                `Incorrect use of \\n    in <stack> placeholder. The placeholder is for JavaScript Error ` +
+                `stack traces (messages starting with "Error:"), not for React component stacks.\n\n` +
+                `Expected: ${printReceived(item.expected)}\n` +
+                `Received: ${printReceived(item.received)}\n\n` +
+                `If this ${logName()} has a component stack, include the full component stack in your expected message ` +
+                `(e.g., "Warning message\\n    in ComponentName (at **)").`,
+            )
+            .join('\n\n')}`,
         );
       }
     }

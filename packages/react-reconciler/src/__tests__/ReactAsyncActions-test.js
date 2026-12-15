@@ -3,10 +3,12 @@ let ReactNoop;
 let Scheduler;
 let act;
 let assertLog;
+let waitFor;
 let useTransition;
 let useState;
 let useOptimistic;
 let textCache;
+let assertConsoleErrorDev;
 
 describe('ReactAsyncActions', () => {
   beforeEach(() => {
@@ -21,6 +23,9 @@ describe('ReactAsyncActions', () => {
     Scheduler = require('scheduler');
     act = require('internal-test-utils').act;
     assertLog = require('internal-test-utils').assertLog;
+    waitFor = require('internal-test-utils').waitFor;
+    assertConsoleErrorDev =
+      require('internal-test-utils').assertConsoleErrorDev;
     useTransition = React.useTransition;
     useState = React.useState;
     useOptimistic = React.useOptimistic;
@@ -121,8 +126,7 @@ describe('ReactAsyncActions', () => {
     return text;
   }
 
-  // @gate enableAsyncActions
-  test('isPending remains true until async action finishes', async () => {
+  it('isPending remains true until async action finishes', async () => {
     let startTransition;
     function App() {
       const [isPending, _start] = useTransition();
@@ -154,8 +158,7 @@ describe('ReactAsyncActions', () => {
     expect(root).toMatchRenderedOutput('Pending: false');
   });
 
-  // @gate enableAsyncActions
-  test('multiple updates in an async action scope are entangled together', async () => {
+  it('multiple updates in an async action scope are entangled together', async () => {
     let startTransition;
     function App({text}) {
       const [isPending, _start] = useTransition();
@@ -210,8 +213,7 @@ describe('ReactAsyncActions', () => {
     );
   });
 
-  // @gate enableAsyncActions
-  test('multiple async action updates in the same scope are entangled together', async () => {
+  it('multiple async action updates in the same scope are entangled together', async () => {
     let setStepA;
     function A() {
       const [step, setStep] = useState(0);
@@ -297,7 +299,14 @@ describe('ReactAsyncActions', () => {
     // This will schedule an update on C, and also the async action scope
     // will end. This will allow React to attempt to render the updates.
     await act(() => resolveText('Wait before updating C'));
-    assertLog(['Async action ended', 'Pending: false', 'Suspend! [A1]']);
+    assertLog([
+      'Async action ended',
+      'Pending: false',
+      'Suspend! [A1]',
+      // pre-warming
+      'Suspend! [B1]',
+      'Suspend! [C1]',
+    ]);
     expect(root).toMatchRenderedOutput(
       <>
         <span>Pending: true</span>
@@ -309,7 +318,13 @@ describe('ReactAsyncActions', () => {
     // together, only when the all of A, B, and C updates are unblocked is the
     // render allowed to proceed.
     await act(() => resolveText('A1'));
-    assertLog(['Pending: false', 'A1', 'Suspend! [B1]']);
+    assertLog([
+      'Pending: false',
+      'A1',
+      'Suspend! [B1]',
+      // pre-warming
+      'Suspend! [C1]',
+    ]);
     expect(root).toMatchRenderedOutput(
       <>
         <span>Pending: true</span>
@@ -336,8 +351,7 @@ describe('ReactAsyncActions', () => {
     );
   });
 
-  // @gate enableAsyncActions
-  test('urgent updates are not blocked during an async action', async () => {
+  it('urgent updates are not blocked during an async action', async () => {
     let setStepA;
     function A() {
       const [step, setStep] = useState(0);
@@ -417,8 +431,7 @@ describe('ReactAsyncActions', () => {
     );
   });
 
-  // @gate enableAsyncActions
-  test("if a sync action throws, it's rethrown from the `useTransition`", async () => {
+  it("if a sync action throws, it's rethrown from the `useTransition`", async () => {
     class ErrorBoundary extends React.Component {
       state = {error: null};
       static getDerivedStateFromError(error) {
@@ -459,8 +472,7 @@ describe('ReactAsyncActions', () => {
     expect(root).toMatchRenderedOutput('Oops!');
   });
 
-  // @gate enableAsyncActions
-  test("if an async action throws, it's rethrown from the `useTransition`", async () => {
+  it("if an async action throws, it's rethrown from the `useTransition`", async () => {
     class ErrorBoundary extends React.Component {
       state = {error: null};
       static getDerivedStateFromError(error) {
@@ -507,35 +519,7 @@ describe('ReactAsyncActions', () => {
     expect(root).toMatchRenderedOutput('Oops!');
   });
 
-  // @gate !enableAsyncActions
-  test('when enableAsyncActions is disabled, and a sync action throws, `isPending` is turned off', async () => {
-    let startTransition;
-    function App() {
-      const [isPending, _start] = useTransition();
-      startTransition = _start;
-      return <Text text={'Pending: ' + isPending} />;
-    }
-
-    const root = ReactNoop.createRoot();
-    await act(() => {
-      root.render(<App />);
-    });
-    assertLog(['Pending: false']);
-    expect(root).toMatchRenderedOutput('Pending: false');
-
-    await act(() => {
-      expect(() => {
-        startTransition(() => {
-          throw new Error('Oops!');
-        });
-      }).toThrow('Oops!');
-    });
-    assertLog(['Pending: true', 'Pending: false']);
-    expect(root).toMatchRenderedOutput('Pending: false');
-  });
-
-  // @gate enableAsyncActions
-  test('if there are multiple entangled actions, and one of them errors, it only affects that action', async () => {
+  it('if there are multiple entangled actions, and one of them errors, it only affects that action', async () => {
     class ErrorBoundary extends React.Component {
       state = {error: null};
       static getDerivedStateFromError(error) {
@@ -651,8 +635,7 @@ describe('ReactAsyncActions', () => {
     );
   });
 
-  // @gate enableAsyncActions
-  test('useOptimistic can be used to implement a pending state', async () => {
+  it('useOptimistic can be used to implement a pending state', async () => {
     const startTransition = React.startTransition;
 
     let setIsPending;
@@ -701,8 +684,7 @@ describe('ReactAsyncActions', () => {
     ]);
   });
 
-  // @gate enableAsyncActions
-  test('useOptimistic rebases pending updates on top of passthrough value', async () => {
+  it('useOptimistic rebases pending updates on top of passthrough value', async () => {
     let serverCart = ['A'];
 
     async function submitNewItem(item) {
@@ -822,8 +804,7 @@ describe('ReactAsyncActions', () => {
     );
   });
 
-  // @gate enableAsyncActions
-  test(
+  it(
     'regression: when there are no pending transitions, useOptimistic should ' +
       'always return the passthrough value',
     async () => {
@@ -868,8 +849,7 @@ describe('ReactAsyncActions', () => {
     },
   );
 
-  // @gate enableAsyncActions
-  test('regression: useOptimistic during setState-in-render', async () => {
+  it('regression: useOptimistic during setState-in-render', async () => {
     // This is a regression test for a very specific case where useOptimistic is
     // the first hook in the component, it has a pending update, and a later
     // hook schedules a local (setState-in-render) update. Don't sweat about
@@ -906,8 +886,7 @@ describe('ReactAsyncActions', () => {
     expect(root).toMatchRenderedOutput('1');
   });
 
-  // @gate enableAsyncActions
-  test('useOptimistic accepts a custom reducer', async () => {
+  it('useOptimistic accepts a custom reducer', async () => {
     let serverCart = ['A'];
 
     async function submitNewItem(item) {
@@ -1038,8 +1017,7 @@ describe('ReactAsyncActions', () => {
     );
   });
 
-  // @gate enableAsyncActions
-  test('useOptimistic rebases if the passthrough is updated during a render phase update', async () => {
+  it('useOptimistic rebases if the passthrough is updated during a render phase update', async () => {
     // This is kind of an esoteric case where it's hard to come up with a
     // realistic real-world scenario but it should still work.
     let increment;
@@ -1123,8 +1101,7 @@ describe('ReactAsyncActions', () => {
     expect(root).toMatchRenderedOutput(<div>Count: 3</div>);
   });
 
-  // @gate enableAsyncActions
-  test('useOptimistic rebases if the passthrough is updated during a render phase update (initial mount)', async () => {
+  it('useOptimistic rebases if the passthrough is updated during a render phase update (initial mount)', async () => {
     // This is kind of an esoteric case where it's hard to come up with a
     // realistic real-world scenario but it should still work.
     function App() {
@@ -1163,8 +1140,7 @@ describe('ReactAsyncActions', () => {
     );
   });
 
-  // @gate enableAsyncActions
-  test('useOptimistic can update repeatedly in the same async action', async () => {
+  it('useOptimistic can update repeatedly in the same async action', async () => {
     let startTransition;
     let setLoadingProgress;
     let setText;
@@ -1227,8 +1203,7 @@ describe('ReactAsyncActions', () => {
     expect(root).toMatchRenderedOutput(<div>B</div>);
   });
 
-  // @gate enableAsyncActions
-  test('useOptimistic warns if outside of a transition', async () => {
+  it('useOptimistic warns if outside of a transition', async () => {
     let startTransition;
     let setLoadingProgress;
     let setText;
@@ -1260,23 +1235,20 @@ describe('ReactAsyncActions', () => {
     assertLog(['A']);
     expect(root).toMatchRenderedOutput(<div>A</div>);
 
-    await expect(async () => {
-      await act(() => {
-        setLoadingProgress('25%');
-        startTransition(() => setText('B'));
-      });
-    }).toErrorDev(
+    await act(() => {
+      setLoadingProgress('25%');
+      startTransition(() => setText('B'));
+    });
+    assertConsoleErrorDev([
       'An optimistic state update occurred outside a transition or ' +
         'action. To fix, move the update to an action, or wrap ' +
         'with startTransition.',
-      {withoutStack: true},
-    );
+    ]);
     assertLog(['Loading... (25%)', 'A', 'B']);
     expect(root).toMatchRenderedOutput(<div>B</div>);
   });
 
-  // @gate enableAsyncActions
-  test(
+  it(
     'optimistic state is not reverted until async action finishes, even if ' +
       'useTransition hook is unmounted',
     async () => {
@@ -1378,8 +1350,7 @@ describe('ReactAsyncActions', () => {
     },
   );
 
-  // @gate enableAsyncActions
-  test(
+  it(
     'updates in an async action are entangled even if useTransition hook ' +
       'is unmounted before it finishes',
     async () => {
@@ -1466,8 +1437,7 @@ describe('ReactAsyncActions', () => {
     },
   );
 
-  // @gate enableAsyncActions
-  test(
+  it(
     'updates in an async action are entangled even if useTransition hook ' +
       'is unmounted before it finishes (class component)',
     async () => {
@@ -1561,8 +1531,7 @@ describe('ReactAsyncActions', () => {
     },
   );
 
-  // @gate enableAsyncActions
-  test(
+  it(
     'updates in an async action are entangled even if useTransition hook ' +
       'is unmounted before it finishes (root update)',
     async () => {
@@ -1646,8 +1615,7 @@ describe('ReactAsyncActions', () => {
     },
   );
 
-  // @gate enableAsyncActions
-  test('React.startTransition supports async actions', async () => {
+  it('React.startTransition supports async actions', async () => {
     const startTransition = React.startTransition;
 
     function App({text}) {
@@ -1684,8 +1652,7 @@ describe('ReactAsyncActions', () => {
     expect(root).toMatchRenderedOutput('C');
   });
 
-  // @gate enableAsyncActions
-  test('useOptimistic works with async actions passed to React.startTransition', async () => {
+  it('useOptimistic works with async actions passed to React.startTransition', async () => {
     const startTransition = React.startTransition;
 
     let setOptimisticText;
@@ -1731,21 +1698,85 @@ describe('ReactAsyncActions', () => {
     expect(root).toMatchRenderedOutput(<span>Updated</span>);
   });
 
-  test('React.startTransition captures async errors and passes them to reportError', async () => {
-    // NOTE: This is gated here instead of using the pragma because the failure
-    // happens asynchronously and the `gate` runtime doesn't capture it.
-    if (gate(flags => flags.enableAsyncActions)) {
+  it(
+    'regression: updates in an action passed to React.startTransition are batched ' +
+      'even if there were no updates before the first await',
+    async () => {
+      // Regression for a bug that occurred in an older, too-clever-by-half
+      // implementation of the isomorphic startTransition API. Now, the
+      // isomorphic startTransition is literally the composition of every
+      // reconciler instance's startTransition, so the behavior is less likely
+      // to regress in the future.
+      const startTransition = React.startTransition;
+
+      let setOptimisticText;
+      function App({text: canonicalText}) {
+        const [text, _setOptimisticText] = useOptimistic(
+          canonicalText,
+          (_, optimisticText) => `${optimisticText} (loading...)`,
+        );
+        setOptimisticText = _setOptimisticText;
+        return (
+          <span>
+            <Text text={text} />
+          </span>
+        );
+      }
+
+      const root = ReactNoop.createRoot();
       await act(() => {
-        React.startTransition(async () => {
-          throw new Error('Oops');
+        root.render(<App text="Initial" />);
+      });
+      assertLog(['Initial']);
+      expect(root).toMatchRenderedOutput(<span>Initial</span>);
+
+      // Start an async action using the non-hook form of startTransition. The
+      // action includes an optimistic update.
+      await act(() => {
+        startTransition(async () => {
+          Scheduler.log('Async action started');
+
+          // Yield to an async task *before* any updates have occurred.
+          await getText('Yield before optimistic update');
+
+          // This optimistic update happens after an async gap. In the
+          // regression case, this update was not correctly associated with
+          // the outer async action, causing the optimistic update to be
+          // immediately reverted.
+          setOptimisticText('Updated');
+
+          await getText('Yield before updating');
+          Scheduler.log('Async action ended');
+          startTransition(() => root.render(<App text="Updated" />));
         });
       });
-      assertLog(['reportError: Oops']);
-    }
+      assertLog(['Async action started']);
+
+      // Wait for an async gap, then schedule an optimistic update.
+      await act(() => resolveText('Yield before optimistic update'));
+
+      // Because the action hasn't finished yet, the optimistic UI is shown.
+      assertLog(['Updated (loading...)']);
+      expect(root).toMatchRenderedOutput(<span>Updated (loading...)</span>);
+
+      // Finish the async action. The optimistic state is reverted and replaced
+      // by the canonical state.
+      await act(() => resolveText('Yield before updating'));
+      assertLog(['Async action ended', 'Updated']);
+      expect(root).toMatchRenderedOutput(<span>Updated</span>);
+    },
+  );
+
+  it('React.startTransition captures async errors and passes them to reportError', async () => {
+    await act(() => {
+      React.startTransition(async () => {
+        throw new Error('Oops');
+      });
+    });
+    assertLog(['reportError: Oops']);
   });
 
-  // @gate enableAsyncActions
-  test('React.startTransition captures sync errors and passes them to reportError', async () => {
+  it('React.startTransition captures sync errors and passes them to reportError', async () => {
     await act(() => {
       try {
         React.startTransition(() => {
@@ -1756,5 +1787,482 @@ describe('ReactAsyncActions', () => {
       }
     });
     assertLog(['reportError: Oops']);
+  });
+
+  // @gate enableOptimisticKey
+  it('reconciles against new items when optimisticKey is used', async () => {
+    const startTransition = React.startTransition;
+
+    function Item({text}) {
+      const [initialText] = React.useState(text);
+      return <span>{initialText + '-' + text}</span>;
+    }
+
+    let addOptimisticItem;
+    function App({items}) {
+      const [optimisticItems, _addOptimisticItem] = useOptimistic(
+        items,
+        (canonicalItems, optimisticText) =>
+          canonicalItems.concat({
+            id: React.optimisticKey,
+            text: optimisticText,
+          }),
+      );
+      addOptimisticItem = _addOptimisticItem;
+      return (
+        <div>
+          {optimisticItems.map(item => (
+            <Item key={item.id} text={item.text} />
+          ))}
+        </div>
+      );
+    }
+
+    const A = {
+      id: 'a',
+      text: 'A',
+    };
+
+    const B = {
+      id: 'b',
+      text: 'B',
+    };
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App items={[A]} />);
+    });
+    expect(root).toMatchRenderedOutput(
+      <div>
+        <span>A-A</span>
+      </div>,
+    );
+
+    // Start an async action using the non-hook form of startTransition. The
+    // action includes an optimistic update.
+    await act(() => {
+      startTransition(async () => {
+        addOptimisticItem('b');
+        await getText('Yield before updating');
+        startTransition(() => root.render(<App items={[A, B]} />));
+      });
+    });
+    // Because the action hasn't finished yet, the optimistic UI is shown.
+    expect(root).toMatchRenderedOutput(
+      <div>
+        <span>A-A</span>
+        <span>b-b</span>
+      </div>,
+    );
+
+    // Finish the async action. The optimistic state is reverted and replaced by
+    // the canonical state. The state is transferred to the new row.
+    await act(() => {
+      resolveText('Yield before updating');
+    });
+    expect(root).toMatchRenderedOutput(
+      <div>
+        <span>A-A</span>
+        <span>b-B</span>
+      </div>,
+    );
+  });
+
+  it('useOptimistic keeps an update that did not change the state when the render that applied it was thrown away', async () => {
+    const startTransition = React.startTransition;
+    const useDeferredValue = React.useDeferredValue;
+
+    let setOptimisticName;
+    function Name({name}) {
+      const [optimisticName, _setOptimisticName] = useOptimistic(name);
+      setOptimisticName = _setOptimisticName;
+      return <Text text={'Name: ' + optimisticName} />;
+    }
+
+    let setName;
+    function App() {
+      const [name, _setName] = useState('A');
+      setName = _setName;
+      const deferredName = useDeferredValue(name);
+      return (
+        <>
+          <Name name={deferredName} />
+          <Text text="Sibling" />
+        </>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App />);
+    });
+    assertLog(['Name: A', 'Sibling']);
+    expect(root).toMatchRenderedOutput('Name: ASibling');
+
+    // Start an async action with an optimistic update. It stays pending.
+    await act(() => {
+      startTransition(async () => {
+        setOptimisticName('Z');
+        await getText('Wait');
+      });
+    });
+    assertLog(['Name: Z']);
+    expect(root).toMatchRenderedOutput('Name: ZSibling');
+
+    await act(async () => {
+      // The canonical name changes to the optimistic one. In the deferred
+      // render, the optimistic update does not change the state.
+      setName('Z');
+      await waitFor(['Name: Z', 'Sibling', 'Name: Z']);
+
+      // That render is thrown away. The canonical name changes again.
+      ReactNoop.flushSync(() => {
+        setName('B');
+      });
+    });
+    // The action has not finished, so the optimistic name is still shown.
+    assertLog(['Name: Z', 'Sibling', 'Name: Z', 'Sibling']);
+    expect(root).toMatchRenderedOutput('Name: ZSibling');
+
+    // Finish the action.
+    await act(() => {
+      resolveText('Wait');
+    });
+    assertLog(['Name: B']);
+    expect(root).toMatchRenderedOutput('Name: BSibling');
+  });
+
+  it('urgent reveal of an Activity does not suspend on an action that has not finished', async () => {
+    let setCount;
+    function Tab() {
+      const [count, _setCount] = useState(0);
+      setCount = _setCount;
+      return <Text text={'Count: ' + count} />;
+    }
+
+    let setMode;
+    function App() {
+      const [mode, _setMode] = useState('visible');
+      setMode = _setMode;
+      return (
+        <React.Suspense fallback={<Text text="Loading" />}>
+          <React.Activity mode={mode}>
+            <Tab />
+          </React.Activity>
+        </React.Suspense>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => root.render(<App />));
+    assertLog(['Count: 0']);
+
+    // An action updates the tab. The update waits for the action to finish.
+    await act(() => {
+      React.startTransition(async () => {
+        setCount(1);
+        await getText('Wait');
+      });
+    });
+    assertLog(['Loading']);
+    expect(root).toMatchRenderedOutput('Count: 0');
+
+    // Hide the tab. The lane of the action renders around it.
+    await act(() => setMode('hidden'));
+    assertLog([]);
+
+    // Reveal the tab before the action has finished. It shows what it showed
+    // before, not a fallback.
+    await act(() => {
+      ReactNoop.flushSync(() => setMode('visible'));
+      assertLog(['Count: 0']);
+      expect(root).toMatchRenderedOutput('Count: 0');
+    });
+    assertLog(['Loading']);
+    expect(root).toMatchRenderedOutput('Count: 0');
+
+    await act(() => resolveText('Wait'));
+    assertLog(['Count: 1']);
+    expect(root).toMatchRenderedOutput('Count: 1');
+  });
+
+  it('urgent reveal of an Activity does not suspend on the pending state of its own action', async () => {
+    let startAction;
+    function Tab() {
+      const [isPending, _startAction] = useTransition();
+      startAction = _startAction;
+      return <Text text={'Pending: ' + isPending} />;
+    }
+
+    let setMode;
+    function App() {
+      const [mode, _setMode] = useState('visible');
+      setMode = _setMode;
+      return (
+        <React.Suspense fallback={<Text text="Loading" />}>
+          <React.Activity mode={mode}>
+            <Tab />
+          </React.Activity>
+        </React.Suspense>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => root.render(<App />));
+    assertLog(['Pending: false']);
+
+    await act(() => {
+      startAction(async () => {
+        await getText('Wait');
+      });
+    });
+    assertLog(['Pending: true', 'Loading']);
+    expect(root).toMatchRenderedOutput('Pending: true');
+
+    await act(() => setMode('hidden'));
+    assertLog([]);
+
+    await act(() => {
+      ReactNoop.flushSync(() => setMode('visible'));
+      assertLog(['Pending: true']);
+      expect(root).toMatchRenderedOutput('Pending: true');
+    });
+    assertLog(['Loading']);
+    expect(root).toMatchRenderedOutput('Pending: true');
+
+    await act(() => resolveText('Wait'));
+    assertLog(['Pending: false']);
+    expect(root).toMatchRenderedOutput('Pending: false');
+  });
+
+  it('urgent reveal of an Activity does not suspend on an action that updated it while it was hidden', async () => {
+    let setCount;
+    function Tab() {
+      const [count, _setCount] = useState(0);
+      setCount = _setCount;
+      return <Text text={'Count: ' + count} />;
+    }
+
+    let setMode;
+    function App() {
+      const [mode, _setMode] = useState('visible');
+      setMode = _setMode;
+      return (
+        <React.Suspense fallback={<Text text="Loading" />}>
+          <React.Activity mode={mode}>
+            <Tab />
+          </React.Activity>
+        </React.Suspense>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => root.render(<App />));
+    assertLog(['Count: 0']);
+
+    await act(() => setMode('hidden'));
+    assertLog(['Count: 0']);
+
+    // An action updates the hidden tab. The lane of the action renders
+    // around it and finishes, so the update is no longer marked as hidden.
+    await act(() => {
+      React.startTransition(async () => {
+        setCount(1);
+        await getText('Wait');
+      });
+    });
+    assertLog([]);
+
+    await act(() => {
+      ReactNoop.flushSync(() => setMode('visible'));
+      assertLog(['Count: 0']);
+      expect(root).toMatchRenderedOutput('Count: 0');
+    });
+    assertLog(['Loading']);
+    expect(root).toMatchRenderedOutput('Count: 0');
+
+    await act(() => resolveText('Wait'));
+    assertLog(['Count: 1']);
+    expect(root).toMatchRenderedOutput('Count: 1');
+  });
+
+  it('content behind a fallback is shown without waiting for an action that has not finished', async () => {
+    let setCount;
+    function Tab() {
+      const [count, _setCount] = useState(0);
+      setCount = _setCount;
+      return <Text text={'Count: ' + count} />;
+    }
+
+    let setStep;
+    function App() {
+      const [step, _setStep] = useState(0);
+      setStep = _setStep;
+      return (
+        <React.Suspense fallback={<Text text="Loading" />}>
+          {step === 0 ? <Text text="A" /> : <AsyncText text="B" />}
+          <Tab />
+        </React.Suspense>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => root.render(<App />));
+    assertLog(['A', 'Count: 0']);
+
+    // The boundary shows its fallback. The counter is kept behind it.
+    await act(() => setStep(1));
+    assertLog(['Suspend! [B]', 'Loading', 'Suspend! [B]', 'Count: 0']);
+    expect(root).toMatchRenderedOutput('Loading');
+
+    // An action updates the counter.
+    await act(() => {
+      React.startTransition(async () => {
+        setCount(1);
+        await getText('Wait');
+      });
+    });
+    assertLog(['Suspend! [B]', 'Suspend! [B]', 'Count: 0']);
+
+    // The data arrives before the action has finished. The content is shown
+    // without the update from the action.
+    await act(() => resolveText('B'));
+    assertLog(['B', 'Count: 0', 'Loading']);
+    expect(root).toMatchRenderedOutput('BCount: 0');
+
+    await act(() => resolveText('Wait'));
+    assertLog(['Count: 1']);
+    expect(root).toMatchRenderedOutput('BCount: 1');
+  });
+
+  it('urgent reveal of an Activity does not leave out an update of a transition that has committed', async () => {
+    async function revealDuringAction(transitionCount) {
+      let setOuter;
+      function Outer() {
+        const [step, _setOuter] = useState(0);
+        setOuter = _setOuter;
+        return <span>{'Outer: ' + step}</span>;
+      }
+
+      let setTab;
+      function Tab() {
+        const [step, _setTab] = useState(0);
+        setTab = _setTab;
+        return <span>{'Tab: ' + step}</span>;
+      }
+
+      let setOther;
+      function Other() {
+        const [, _setOther] = useState(0);
+        setOther = _setOther;
+        return null;
+      }
+
+      let resolveData;
+      const data = new Promise(resolve => (resolveData = resolve));
+      function Blocker({isBlocked}) {
+        if (isBlocked) {
+          React.use(data);
+        }
+        return null;
+      }
+
+      let setMode;
+      let setIsBlocked;
+      function App() {
+        const [mode, _setMode] = useState('hidden');
+        const [isBlocked, _setIsBlocked] = useState(false);
+        setMode = _setMode;
+        setIsBlocked = _setIsBlocked;
+        return (
+          <React.Suspense fallback="Loading">
+            <Outer />
+            <Other />
+            <React.Activity mode={mode}>
+              <Tab />
+              <Blocker isBlocked={isBlocked} />
+            </React.Activity>
+          </React.Suspense>
+        );
+      }
+
+      const root = ReactNoop.createRoot();
+      await act(() => root.render(<App />));
+
+      // A transition updates the hidden tab and the content around it. It
+      // commits. The hidden tab can't be prerendered, so it still has
+      // the update.
+      await act(() => {
+        React.startTransition(() => {
+          setOuter(1);
+          setTab(1);
+          setIsBlocked(true);
+        });
+      });
+      expect(root).toMatchRenderedOutput(
+        <>
+          <span>Outer: 1</span>
+          <span hidden={true}>Tab: 0</span>
+        </>,
+      );
+
+      for (let j = 0; j < transitionCount; j++) {
+        await act(() => React.startTransition(() => setOther(j + 1)));
+      }
+
+      // An action starts. It has nothing to do with the tab.
+      let finishAction;
+      await act(() => {
+        React.startTransition(async () => {
+          setOther(100);
+          await new Promise(resolve => (finishAction = resolve));
+        });
+      });
+
+      let didShowFallback = false;
+      // Reveal the tab before the action has finished.
+      await act(async () => {
+        resolveData();
+        await data;
+        ReactNoop.flushSync(() => setMode('visible'));
+        // The update to the tab was committed with the update to the content
+        // around it, so the tab is never shown without it. If the action has
+        // the same lane as the update, React can't tell that the update is
+        // not part of the action, and waits for the action.
+        expect([
+          <>
+            <span>Outer: 1</span>
+            <span>Tab: 1</span>
+          </>,
+          <>
+            <span hidden={true}>Outer: 1</span>
+            <span hidden={true}>Tab: 0</span>
+            Loading
+          </>,
+        ]).toContainEqual(root.getChildrenAsJSX());
+        didShowFallback = root.getChildrenAsJSX().props.children.length === 3;
+      });
+
+      await act(() => finishAction());
+      expect(root).toMatchRenderedOutput(
+        <>
+          <span>Outer: 1</span>
+          <span>Tab: 1</span>
+        </>,
+      );
+      return didShowFallback;
+    }
+
+    // Transition lanes are reused. Repeat this with a different number of
+    // transitions in between, so that one of the actions gets the lane of the
+    // transition that updated the hidden tab.
+    let fallbackCount = 0;
+    for (let i = 0; i < 12; i++) {
+      if (await revealDuringAction(i)) {
+        fallbackCount++;
+      }
+    }
+    // That happened once. Every other time, the tab was revealed right away.
+    expect(fallbackCount).toBe(1);
   });
 });

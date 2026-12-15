@@ -13,7 +13,7 @@
 // Flags that can likely be deleted or landed without consequences
 // -----------------------------------------------------------------------------
 
-export const enableComponentStackLocations = true;
+// None
 
 // -----------------------------------------------------------------------------
 // Killswitch
@@ -22,6 +22,8 @@ export const enableComponentStackLocations = true;
 // when it rolls out to prod. We should remove these as soon as possible.
 // -----------------------------------------------------------------------------
 
+// None
+
 // -----------------------------------------------------------------------------
 // Land or remove (moderate effort)
 //
@@ -29,19 +31,8 @@ export const enableComponentStackLocations = true;
 // like migrating internal callers or performance testing.
 // -----------------------------------------------------------------------------
 
-// TODO: Finish rolling out in www
-export const favorSafetyOverHydrationPerf = true;
-export const enableAsyncActions = true;
-
 // Need to remove didTimeout argument from Scheduler before landing
-export const disableSchedulerTimeoutInWorkLoop = false;
-
-// This will break some internal tests at Meta so we need to gate this until
-// those can be fixed.
-export const enableDeferRootSchedulingToMicrotask = true;
-
-// TODO: Land at Meta before removing.
-export const disableDefaultPropsExceptForClasses = true;
+export const disableSchedulerTimeoutInWorkLoop: boolean = false;
 
 // -----------------------------------------------------------------------------
 // Slated for removal in the future (significant effort)
@@ -58,16 +49,16 @@ export const disableDefaultPropsExceptForClasses = true;
 // hydrated or deleted.
 //
 // This will eventually be replaced by the Transition Tracing proposal.
-export const enableSuspenseCallback = false;
+export const enableSuspenseCallback: boolean = false;
 
 // Experimental Scope support.
-export const enableScopeAPI = false;
+export const enableScopeAPI: boolean = false;
 
 // Experimental Create Event Handle API.
-export const enableCreateEventHandleAPI = false;
+export const enableCreateEventHandleAPI: boolean = false;
 
 // Support legacy Primer support on internal FB www
-export const enableLegacyFBSupport = false;
+export const enableLegacyFBSupport: boolean = false;
 
 // -----------------------------------------------------------------------------
 // Ongoing experiments
@@ -76,57 +67,113 @@ export const enableLegacyFBSupport = false;
 // likely to include in an upcoming release.
 // -----------------------------------------------------------------------------
 
-export const enableCache = true;
-export const enableLegacyCache = __EXPERIMENTAL__;
-export const enableFetchInstrumentation = true;
+// Yield to the browser event loop and not just the scheduler event loop before passive effects.
+// Fix gated tests that fail with this flag enabled before turning it back on.
+export const enableYieldingBeforePassive: boolean = false;
 
-export const enableBinaryFlight = __EXPERIMENTAL__;
+// Experiment to intentionally yield less to block high framerate animations.
+export const enableThrottledScheduling: boolean = false;
+
+export const enableLegacyCache = __EXPERIMENTAL__;
+
+export const enableAsyncIterableChildren = __EXPERIMENTAL__;
+
+// Support thenables with status 'pending_weak' in Flight. A weak-pending
+// thenable doesn't keep the stream open; if it resolves before the stream
+// closes for other reasons, its value is emitted, otherwise its reference is
+// left unfulfilled.
+export const enableFlightWeakThenables = __EXPERIMENTAL__;
+
+// Let a Flight Client in the same process read a Flight render directly,
+// through a tee created with `createTee` and passed to the server, instead of
+// parsing the bytes.
+export const enableFlightTee = __EXPERIMENTAL__;
+
+// Support Server References that point to objects (including Promises), not
+// just functions. On the server the reference is the real object; on the
+// client it's an opaque handle that can only be passed back to the server,
+// where it resolves via the manifest.
+export const enableFlightObjectReferences = __EXPERIMENTAL__;
+
+// Track metadata such as cache lifetimes and tags during a Flight render.
+export const enableFlightLedgers = __EXPERIMENTAL__;
 
 export const enableTaint = __EXPERIMENTAL__;
 
-export const enablePostpone = __EXPERIMENTAL__;
+export const enableViewTransition: boolean = true;
 
-export const enableTransitionTracing = false;
+export const enableViewTransitionParentEnterExit = __EXPERIMENTAL__;
 
-// No known bugs, but needs performance testing
-export const enableLazyContextPropagation = false;
+export const enableGestureTransition = __EXPERIMENTAL__;
+
+export const enableScrollEndPolyfill = __EXPERIMENTAL__;
+
+export const enableSuspenseyImages: boolean = false;
+
+export const enableFizzBlockingRender = __EXPERIMENTAL__; // rel="expect"
+
+export const enableSrcObject = __EXPERIMENTAL__;
+
+export const enableHydrationChangeEvent = __EXPERIMENTAL__;
+
+export const enableDefaultTransitionIndicator = __EXPERIMENTAL__;
+
+// Allows configuring the Suspense fallback throttle with the
+// `unstable_suspenseThrottle` root and server rendering option.
+export const enableSuspenseThrottleConfig = __EXPERIMENTAL__;
+
+export const enableOptimisticKey = __EXPERIMENTAL__;
+
+/**
+ * Switches Fiber creation to a simple object instead of a constructor.
+ */
+export const enableObjectFiber: boolean = false;
+
+export const enableTransitionTracing: boolean = false;
 
 // FB-only usage. The new API has different semantics.
-export const enableLegacyHidden = false;
+export const enableLegacyHidden: boolean = false;
 
 // Enables unstable_avoidThisFallback feature in Fiber
-export const enableSuspenseAvoidThisFallback = false;
-// Enables unstable_avoidThisFallback feature in Fizz
-export const enableSuspenseAvoidThisFallbackFizz = false;
+export const enableSuspenseAvoidThisFallback: boolean = false;
 
 export const enableCPUSuspense = __EXPERIMENTAL__;
 
-// Enables unstable_useMemoCache hook, intended as a compilation target for
-// auto-memoization.
-export const enableUseMemoCacheHook = __EXPERIMENTAL__;
-
-export const enableUseEffectEventHook = __EXPERIMENTAL__;
+// Test this at Meta before enabling.
+export const enableNoCloningMemoCache: boolean = false;
 
 // Test in www before enabling in open source.
 // Enables DOM-server to stream its instruction set as data-attributes
 // (handled with an MutationObserver) instead of inline-scripts
 export const enableFizzExternalRuntime = __EXPERIMENTAL__;
 
-export const alwaysThrottleRetries = true;
+export const alwaysThrottleRetries: boolean = true;
 
-export const passChildrenWhenCloningPersistedNodes = false;
-
-export const enableUseDeferredValueInitialArg = __EXPERIMENTAL__;
-
-export const enableServerComponentLogs = __EXPERIMENTAL__;
+export const passChildrenWhenCloningPersistedNodes: boolean = false;
 
 /**
  * Enables an expiration time for retry lanes to avoid starvation.
  */
-export const enableRetryLaneExpiration = false;
+export const enableRetryLaneExpiration: boolean = false;
 export const retryLaneExpirationMs = 5000;
 export const syncLaneExpirationMs = 250;
 export const transitionLaneExpirationMs = 5000;
+
+/**
+ * Enables a new error detection for infinite render loops from updates caused
+ * by setState or similar outside of the component owning the state.
+ */
+export const enableInfiniteRenderLoopDetection: boolean = false;
+/**
+ * When `enableInfiniteRenderLoopDetection` is on, forces the detection
+ * mechanism to throw instead of only warning in cases where it would
+ * otherwise downgrade to a warning.
+ */
+export const enableInfiniteRenderLoopDetectionForceThrow: boolean = false;
+
+export const enableConditionalUseWarning: boolean = true;
+
+export const enableInternalInstanceMap: boolean = false;
 
 // -----------------------------------------------------------------------------
 // Ready for next major.
@@ -140,56 +187,23 @@ export const transitionLaneExpirationMs = 5000;
 
 // const __NEXT_MAJOR__ = __EXPERIMENTAL__;
 
-// Removes legacy style context
-export const disableLegacyContext = true;
+/**
+ * Removes legacy style context defined using static `contextTypes` and consumed with static `childContextTypes`.
+ */
+export const disableLegacyContext: boolean = true;
+/**
+ * Removes legacy style context just from function components.
+ */
+export const disableLegacyContextForFunctionComponents: boolean = true;
 
-// Not ready to break experimental yet.
-// Modern <StrictMode /> behaviour aligns more with what components
-// components will encounter in production, especially when used With <Offscreen />.
-// TODO: clean up legacy <StrictMode /> once tests pass WWW.
-export const useModernStrictMode = true;
-
-// Not ready to break experimental yet.
-// Remove IE and MsApp specific workarounds for innerHTML
-export const disableIEWorkarounds = true;
-
-// Filter certain DOM attributes (e.g. src, href) if their values are empty
-// strings. This prevents e.g. <img src=""> from making an unnecessary HTTP
-// request for certain browsers.
-export const enableFilterEmptyStringAttributesDOM = true;
+// Enable the moveBefore() alternative to insertBefore(). This preserves states of moves.
+export const enableMoveBefore: boolean = false;
 
 // Disabled caching behavior of `react/cache` in client runtimes.
-export const disableClientCache = false;
-
-// Changes Server Components Reconciliation when they have keys
-export const enableServerComponentKeys = true;
-
-/**
- * Enables a new error detection for infinite render loops from updates caused
- * by setState or similar outside of the component owning the state.
- */
-export const enableInfiniteRenderLoopDetection = true;
-
-// Subtle breaking changes to JSX runtime to make it faster, like passing `ref`
-// as a normal prop instead of stripping it from the props object.
-
-// Passes `ref` as a normal prop instead of stripping it from the props object
-// during element creation.
-export const enableRefAsProp = true;
-export const disableStringRefs = true;
+export const disableClientCache: boolean = true;
 
 // Warn on any usage of ReactTestRenderer
-export const enableReactTestRendererWarning = true;
-
-// Disables legacy mode
-// This allows us to land breaking changes to remove legacy mode APIs in experimental builds
-// before removing them in stable in the next Major
-export const disableLegacyMode = true;
-
-export const disableDOMTestUtils = true;
-
-// Make <Context> equivalent to <Context.Provider> instead of <Context.Consumer>
-export const enableRenderableContext = true;
+export const enableReactTestRendererWarning: boolean = true;
 
 // -----------------------------------------------------------------------------
 // Chopping Block
@@ -197,14 +211,6 @@ export const enableRenderableContext = true;
 // Planned feature deprecations and breaking changes. Sorted roughly in order of
 // when we plan to enable them.
 // -----------------------------------------------------------------------------
-
-// Enables time slicing for updates that aren't wrapped in startTransition.
-export const forceConcurrentByDefaultForTesting = false;
-
-export const enableUnifiedSyncLane = true;
-
-// Adds an opt-in to time slicing for updates that aren't wrapped in startTransition.
-export const allowConcurrentByDefault = false;
 
 // -----------------------------------------------------------------------------
 // React DOM Chopping Block
@@ -215,31 +221,37 @@ export const allowConcurrentByDefault = false;
 
 // Disable support for comment nodes as React DOM containers. Already disabled
 // in open source, but www codebase still relies on it. Need to remove.
-export const disableCommentsAsDOMContainers = true;
-
-export const enableTrustedTypesIntegration = false;
+export const disableCommentsAsDOMContainers: boolean = true;
 
 // Prevent the value and checked attributes from syncing with their related
 // DOM properties
-export const disableInputAttributeSyncing = false;
+export const disableInputAttributeSyncing: boolean = false;
 
 // Disables children for <textarea> elements
-export const disableTextareaChildren = false;
+export const disableTextareaChildren: boolean = false;
 
 // -----------------------------------------------------------------------------
 // Debugging and DevTools
 // -----------------------------------------------------------------------------
 
-// Adds user timing marks for e.g. state updates, suspense, and work loop stuff,
-// for an experimental timeline tool.
-export const enableSchedulingProfiler = __PROFILE__;
-
-// Helps identify side effects in render-phase lifecycle hooks and setState
-// reducers by double invoking them in StrictLegacyMode.
-export const debugRenderPhaseSideEffectsForStrictMode = __DEV__;
-
 // Gather advanced timing metrics for Profiler subtrees.
 export const enableProfilerTimer = __PROFILE__;
+
+// Adds performance.measure() marks using Chrome extensions to allow formatted
+// Component rendering tracks to show up in the Performance tab.
+// This flag will be used for both Server Component and Client Component tracks.
+// All calls should also be gated on enableProfilerTimer.
+export const enableComponentPerformanceTrack: boolean = true;
+
+// Enables annotating of React performance track events with `performanceIssue`
+// metadata, to more prominently highlight performance issues to users
+// (initially, an experimental feature in React Native).
+export const enablePerformanceIssueReporting: boolean = false;
+
+// Adds user timing marks for e.g. state updates, suspense, and work loop stuff,
+// for an experimental timeline tool.
+export const enableSchedulingProfiler: boolean =
+  !enableComponentPerformanceTrack && __PROFILE__;
 
 // Record durations for commit and passive effects phases.
 export const enableProfilerCommitHooks = __PROFILE__;
@@ -247,19 +259,18 @@ export const enableProfilerCommitHooks = __PROFILE__;
 // Phase param passed to onRender callback differentiates between an "update" and a "cascading-update".
 export const enableProfilerNestedUpdatePhase = __PROFILE__;
 
-// Adds verbose console logging for e.g. state updates, suspense, and work loop
-// stuff. Intended to enable React core members to more easily debug scheduling
-// issues in DEV builds.
-export const enableDebugTracing = false;
-
-export const enableAsyncDebugInfo = __EXPERIMENTAL__;
-
 // Track which Fiber(s) schedule render work.
 export const enableUpdaterTracking = __PROFILE__;
 
-// Internal only.
-export const enableGetInspectorDataForInstanceInProduction = false;
+export const ownerStackLimit = 1e4;
 
-export const consoleManagedByDevToolsDuringStrictMode = true;
-
-export const enableDO_NOT_USE_disableStrictPassiveEffect = false;
+// -----------------------------------------------------------------------------
+// eslint-plugin-react-hooks
+// -----------------------------------------------------------------------------
+export const eprh_enableUseKeyedStateCompilerLint: boolean = false;
+export const eprh_enableVerboseNoSetStateInEffectCompilerLint: boolean = false;
+export const eprh_enableExhaustiveEffectDependenciesCompilerLint:
+  | 'off'
+  | 'all'
+  | 'extra-only'
+  | 'missing-only' = 'off';

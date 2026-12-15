@@ -10,46 +10,21 @@
 'use strict';
 
 let React;
-let ReactDOM;
 let ReactDOMClient;
 let ReactDOMServer;
 let act;
+let assertConsoleErrorDev;
 
 describe('ReactComponent', () => {
   beforeEach(() => {
     jest.resetModules();
 
     React = require('react');
-    ReactDOM = require('react-dom');
     ReactDOMClient = require('react-dom/client');
     ReactDOMServer = require('react-dom/server');
     act = require('internal-test-utils').act;
-  });
-
-  // @gate !disableLegacyMode
-  it('should throw on invalid render targets in legacy roots', () => {
-    const container = document.createElement('div');
-    // jQuery objects are basically arrays; people often pass them in by mistake
-    expect(function () {
-      ReactDOM.render(<div />, [container]);
-    }).toThrowError(/Target container is not a DOM element./);
-
-    expect(function () {
-      ReactDOM.render(<div />, null);
-    }).toThrowError(/Target container is not a DOM element./);
-  });
-
-  // @gate !disableStringRefs
-  it('should throw when supplying a string ref outside of render method', async () => {
-    const container = document.createElement('div');
-    const root = ReactDOMClient.createRoot(container);
-    await expect(
-      act(() => {
-        root.render(<div ref="badDiv" />);
-      }),
-      // TODO: This throws an AggregateError. Need to update test infra to
-      // support matching against AggregateError.
-    ).rejects.toThrow();
+    assertConsoleErrorDev =
+      require('internal-test-utils').assertConsoleErrorDev;
   });
 
   it('should throw (in dev) when children are mutated during render', async () => {
@@ -70,7 +45,7 @@ describe('ReactComponent', () => {
             </Wrapper>,
           );
         }),
-      ).rejects.toThrowError(/Cannot assign to read only property.*/);
+      ).rejects.toThrow(/Cannot assign to read only property.*/);
     } else {
       const container = document.createElement('div');
       const root = ReactDOMClient.createRoot(container);
@@ -112,7 +87,7 @@ describe('ReactComponent', () => {
             </Wrapper>,
           );
         }),
-      ).rejects.toThrowError(/Cannot assign to read only property.*/);
+      ).rejects.toThrow(/Cannot assign to read only property.*/);
     } else {
       const container = document.createElement('div');
       const root = ReactDOMClient.createRoot(container);
@@ -127,105 +102,6 @@ describe('ReactComponent', () => {
         );
       });
     }
-  });
-
-  // @gate !disableStringRefs
-  it('string refs do not detach and reattach on every render', async () => {
-    spyOnDev(console, 'error').mockImplementation(() => {});
-
-    let refVal;
-    class Child extends React.Component {
-      componentDidUpdate() {
-        // The parent ref should still be attached because it hasn't changed
-        // since the last render. If the ref had changed, then this would be
-        // undefined because refs are attached during the same phase (layout)
-        // as componentDidUpdate, in child -> parent order. So the new parent
-        // ref wouldn't have attached yet.
-        refVal = this.props.contextRef();
-      }
-
-      render() {
-        if (this.props.show) {
-          return <div>child</div>;
-        }
-      }
-    }
-
-    class Parent extends React.Component {
-      render() {
-        return (
-          <div id="test-root" ref="root">
-            <Child
-              contextRef={() => this.refs.root}
-              show={this.props.showChild}
-            />
-          </div>
-        );
-      }
-    }
-
-    const container = document.createElement('div');
-    const root = ReactDOMClient.createRoot(container);
-
-    await act(() => {
-      root.render(<Parent />);
-    });
-
-    expect(refVal).toBe(undefined);
-    await act(() => {
-      root.render(<Parent showChild={true} />);
-    });
-    expect(refVal).toBe(container.querySelector('#test-root'));
-  });
-
-  // @gate !disableStringRefs
-  it('should support string refs on owned components', async () => {
-    const innerObj = {};
-    const outerObj = {};
-
-    class Wrapper extends React.Component {
-      getObject = () => {
-        return this.props.object;
-      };
-
-      render() {
-        return <div>{this.props.children}</div>;
-      }
-    }
-
-    class Component extends React.Component {
-      render() {
-        const inner = <Wrapper object={innerObj} ref="inner" />;
-        const outer = (
-          <Wrapper object={outerObj} ref="outer">
-            {inner}
-          </Wrapper>
-        );
-        return outer;
-      }
-
-      componentDidMount() {
-        expect(this.refs.inner.getObject()).toEqual(innerObj);
-        expect(this.refs.outer.getObject()).toEqual(outerObj);
-      }
-    }
-
-    const container = document.createElement('div');
-    const root = ReactDOMClient.createRoot(container);
-    await expect(async () => {
-      await act(() => {
-        root.render(<Component />);
-      });
-    }).toErrorDev([
-      'Warning: Component "Component" contains the string ref "inner". ' +
-        'Support for string refs will be removed in a future major release. ' +
-        'We recommend using useRef() or createRef() instead. ' +
-        'Learn more about using refs safely here: https://react.dev/link/strict-mode-string-ref\n' +
-        '    in Wrapper (at **)\n' +
-        '    in div (at **)\n' +
-        '    in Wrapper (at **)\n' +
-        '    in Component (at **)',
-    ]);
   });
 
   it('should not have string refs on unmounted components', async () => {
@@ -468,7 +344,6 @@ describe('ReactComponent', () => {
       root.unmount();
     });
 
-    /* eslint-disable indent */
     expect(log).toEqual([
       'start mount',
       'inner 1 render',
@@ -497,35 +372,19 @@ describe('ReactComponent', () => {
       'ref 2 got null',
       'inner 2 componentWillUnmount',
     ]);
-    /* eslint-enable indent */
-  });
-
-  // @gate !disableLegacyMode
-  it('fires the callback after a component is rendered in legacy roots', () => {
-    const callback = jest.fn();
-    const container = document.createElement('div');
-    ReactDOM.render(<div />, container, callback);
-    expect(callback).toHaveBeenCalledTimes(1);
-    ReactDOM.render(<div className="foo" />, container, callback);
-    expect(callback).toHaveBeenCalledTimes(2);
-    ReactDOM.render(<span />, container, callback);
-    expect(callback).toHaveBeenCalledTimes(3);
   });
 
   it('throws usefully when rendering badly-typed elements', async () => {
+    const container = document.createElement('div');
+    const root = ReactDOMClient.createRoot(container);
+
     const X = undefined;
-    let container = document.createElement('div');
-    let root = ReactDOMClient.createRoot(container);
-    await expect(
-      expect(async () => {
-        await act(() => {
-          root.render(<X />);
-        });
-      }).toErrorDev(
-        'React.jsx: type is invalid -- expected a string (for built-in components) ' +
-          'or a class/function (for composite components) but got: undefined.',
-      ),
-    ).rejects.toThrowError(
+    const XElement = <X />;
+    await expect(async () => {
+      await act(() => {
+        root.render(XElement);
+      });
+    }).rejects.toThrow(
       'Element type is invalid: expected a string (for built-in components) ' +
         'or a class/function (for composite components) but got: undefined.' +
         (__DEV__
@@ -535,20 +394,25 @@ describe('ReactComponent', () => {
     );
 
     const Y = null;
-    container = document.createElement('div');
-    root = ReactDOMClient.createRoot(container);
-    await expect(
-      expect(async () => {
-        await act(() => {
-          root.render(<Y />);
-        });
-      }).toErrorDev(
-        'React.jsx: type is invalid -- expected a string (for built-in components) ' +
-          'or a class/function (for composite components) but got: null.',
-      ),
-    ).rejects.toThrowError(
+    const YElement = <Y />;
+    await expect(async () => {
+      await act(() => {
+        root.render(YElement);
+      });
+    }).rejects.toThrow(
       'Element type is invalid: expected a string (for built-in components) ' +
         'or a class/function (for composite components) but got: null.',
+    );
+
+    const Z = true;
+    const ZElement = <Z />;
+    await expect(async () => {
+      await act(() => {
+        root.render(ZElement);
+      });
+    }).rejects.toThrow(
+      'Element type is invalid: expected a string (for built-in components) ' +
+        'or a class/function (for composite components) but got: boolean.',
     );
   });
 
@@ -573,16 +437,11 @@ describe('ReactComponent', () => {
 
     const container = document.createElement('div');
     const root = ReactDOMClient.createRoot(container);
-    await expect(
-      expect(async () => {
-        await act(() => {
-          root.render(<Foo />);
-        });
-      }).toErrorDev(
-        'React.jsx: type is invalid -- expected a string (for built-in components) ' +
-          'or a class/function (for composite components) but got: undefined.',
-      ),
-    ).rejects.toThrowError(
+    await expect(async () => {
+      await act(() => {
+        root.render(<Foo />);
+      });
+    }).rejects.toThrow(
       'Element type is invalid: expected a string (for built-in components) ' +
         'or a class/function (for composite components) but got: undefined.' +
         (__DEV__
@@ -606,9 +465,34 @@ describe('ReactComponent', () => {
       act(() => {
         root.render(element);
       }),
-    ).rejects.toThrowError(
+    ).rejects.toThrow(
       'Objects are not valid as a React child (found: object with keys {x, y, z}). ' +
         'If you meant to render a collection of children, use an array instead.',
+    );
+  });
+
+  it('throws if a legacy element is used as a child', async () => {
+    const inlinedElement = {
+      $$typeof: Symbol.for('react.element'),
+      type: 'div',
+      key: null,
+      ref: null,
+      props: {},
+      _owner: null,
+    };
+    const element = <div>{[inlinedElement]}</div>;
+    const container = document.createElement('div');
+    const root = ReactDOMClient.createRoot(container);
+    await expect(
+      act(() => {
+        root.render(element);
+      }),
+    ).rejects.toThrow(
+      'A React Element from an older version of React was rendered. ' +
+        'This is not supported. It can happen if:\n' +
+        '- Multiple copies of the "react" package is used.\n' +
+        '- A library pre-bundled an old copy of "react" or "react/jsx-runtime".\n' +
+        '- A compiler tries to "inline" JSX instead of using the runtime.',
     );
   });
 
@@ -629,7 +513,7 @@ describe('ReactComponent', () => {
       act(() => {
         root.render(<Foo />);
       }),
-    ).rejects.toThrowError(
+    ).rejects.toThrow(
       'Objects are not valid as a React child (found: object with keys {a, b, c}).' +
         ' If you meant to render a collection of children, use an array ' +
         'instead.',
@@ -645,7 +529,7 @@ describe('ReactComponent', () => {
     const element = <div>{[children]}</div>;
     expect(() => {
       ReactDOMServer.renderToString(element);
-    }).toThrowError(
+    }).toThrow(
       'Objects are not valid as a React child (found: object with keys {x, y, z}). ' +
         'If you meant to render a collection of children, use ' +
         'an array instead.',
@@ -666,7 +550,7 @@ describe('ReactComponent', () => {
     const container = document.createElement('div');
     expect(() => {
       ReactDOMServer.renderToString(<Foo />, container);
-    }).toThrowError(
+    }).toThrow(
       'Objects are not valid as a React child (found: object with keys {a, b, c}). ' +
         'If you meant to render a collection of children, use ' +
         'an array instead.',
@@ -680,17 +564,16 @@ describe('ReactComponent', () => {
       }
       const container = document.createElement('div');
       const root = ReactDOMClient.createRoot(container);
-      await expect(async () => {
-        await act(() => {
-          root.render(<Foo />);
-        });
-      }).toErrorDev(
-        'Warning: Functions are not valid as a React child. This may happen if ' +
+      await act(() => {
+        root.render(<Foo />);
+      });
+      assertConsoleErrorDev([
+        'Functions are not valid as a React child. This may happen if ' +
           'you return Foo instead of <Foo /> from render. ' +
           'Or maybe you meant to call this function rather than return it.\n' +
           '  <Foo>{Foo}</Foo>\n' +
           '    in Foo (at **)',
-      );
+      ]);
     });
 
     it('warns on function as a return value from a class', async () => {
@@ -700,19 +583,18 @@ describe('ReactComponent', () => {
         }
       }
       const container = document.createElement('div');
-      await expect(async () => {
-        const root = ReactDOMClient.createRoot(container);
+      const root = ReactDOMClient.createRoot(container);
 
-        await act(() => {
-          root.render(<Foo />);
-        });
-      }).toErrorDev(
-        'Warning: Functions are not valid as a React child. This may happen if ' +
+      await act(() => {
+        root.render(<Foo />);
+      });
+      assertConsoleErrorDev([
+        'Functions are not valid as a React child. This may happen if ' +
           'you return Foo instead of <Foo /> from render. ' +
           'Or maybe you meant to call this function rather than return it.\n' +
           '  <Foo>{Foo}</Foo>\n' +
           '    in Foo (at **)',
-      );
+      ]);
     });
 
     it('warns on function as a child to host component', async () => {
@@ -725,19 +607,17 @@ describe('ReactComponent', () => {
       }
       const container = document.createElement('div');
       const root = ReactDOMClient.createRoot(container);
-      await expect(async () => {
-        await act(() => {
-          root.render(<Foo />);
-        });
-      }).toErrorDev(
-        'Warning: Functions are not valid as a React child. This may happen if ' +
+      await act(() => {
+        root.render(<Foo />);
+      });
+      assertConsoleErrorDev([
+        'Functions are not valid as a React child. This may happen if ' +
           'you return Foo instead of <Foo /> from render. ' +
           'Or maybe you meant to call this function rather than return it.\n' +
           '  <span>{Foo}</span>\n' +
           '    in span (at **)\n' +
-          '    in div (at **)\n' +
           '    in Foo (at **)',
-      );
+      ]);
     });
 
     it('does not warn for function-as-a-child that gets resolved', async () => {
@@ -778,23 +658,21 @@ describe('ReactComponent', () => {
       const container = document.createElement('div');
       const root = ReactDOMClient.createRoot(container);
       let component;
-      await expect(async () => {
-        await act(() => {
-          root.render(<Foo ref={current => (component = current)} />);
-        });
-      }).toErrorDev([
-        'Warning: Functions are not valid as a React child. This may happen if ' +
+      await act(() => {
+        root.render(<Foo ref={current => (component = current)} />);
+      });
+      assertConsoleErrorDev([
+        'Functions are not valid as a React child. This may happen if ' +
           'you return Foo instead of <Foo /> from render. ' +
           'Or maybe you meant to call this function rather than return it.\n' +
           '  <div>{Foo}</div>\n' +
           '    in div (at **)\n' +
           '    in Foo (at **)',
-        'Warning: Functions are not valid as a React child. This may happen if ' +
+        'Functions are not valid as a React child. This may happen if ' +
           'you return Foo instead of <Foo /> from render. ' +
           'Or maybe you meant to call this function rather than return it.\n' +
           '  <span>{Foo}</span>\n' +
           '    in span (at **)\n' +
-          '    in div (at **)\n' +
           '    in Foo (at **)',
       ]);
       await act(() => {

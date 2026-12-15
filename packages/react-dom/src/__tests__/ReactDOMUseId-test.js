@@ -7,7 +7,6 @@
  * @emails react-core
  * @jest-environment ./scripts/jest/ReactDOMServerIntegrationEnvironment
  */
-
 let JSDOM;
 let React;
 let ReactDOMClient;
@@ -24,6 +23,7 @@ let buffer = '';
 let hasErrored = false;
 let fatalError = undefined;
 let waitForPaint;
+let SuspenseList;
 
 describe('useId', () => {
   beforeEach(() => {
@@ -37,6 +37,9 @@ describe('useId', () => {
     Suspense = React.Suspense;
     useId = React.useId;
     useState = React.useState;
+    if (gate(flags => flags.enableSuspenseList)) {
+      SuspenseList = React.unstable_SuspenseList;
+    }
 
     const InternalTestUtils = require('internal-test-utils');
     waitForPaint = InternalTestUtils.waitForPaint;
@@ -96,7 +99,7 @@ describe('useId', () => {
   }
 
   function normalizeTreeIdForTesting(id) {
-    const result = id.match(/:(R|r)([a-z0-9]*)(H([0-9]*))?:/);
+    const result = id.match(/_(R|r)_([a-z0-9]*)(H([0-9]*))?_/);
     if (result === undefined) {
       throw new Error('Invalid id format');
     }
@@ -121,7 +124,7 @@ describe('useId', () => {
     return <div id={id}>{children}</div>;
   }
 
-  test('basic example', async () => {
+  it('basic example', async () => {
     function App() {
       return (
         <div>
@@ -162,7 +165,7 @@ describe('useId', () => {
     `);
   });
 
-  test('indirections', async () => {
+  it('indirections', async () => {
     function App() {
       // There are no forks in this tree, but the parent and the child should
       // have different ids.
@@ -207,7 +210,7 @@ describe('useId', () => {
     `);
   });
 
-  test('StrictMode double rendering', async () => {
+  it('StrictMode double rendering', async () => {
     const {StrictMode} = React;
 
     function App() {
@@ -236,7 +239,7 @@ describe('useId', () => {
     `);
   });
 
-  test('empty (null) children', async () => {
+  it('empty (null) children', async () => {
     // We don't treat empty children different from non-empty ones, which means
     // they get allocated a slot when generating ids. There's no inherent reason
     // to do this; Fiber happens to allocate a fiber for null children that
@@ -275,7 +278,7 @@ describe('useId', () => {
     `);
   });
 
-  test('large ids', async () => {
+  it('large ids', async () => {
     // The component in this test outputs a recursive tree of nodes with ids,
     // where the underlying binary representation is an alternating series of 1s
     // and 0s. In other words, they are all of the form 101010101.
@@ -285,7 +288,7 @@ describe('useId', () => {
     // 'R:' prefix, and the first character after that, which may not correspond
     // to a complete set of 5 bits.
     //
-    // Example: :Rclalalalalalalala...:
+    // Example: _Rclalalalalalalala...:
     //
     // We can use this pattern to test large ids that exceed the bitwise
     // safe range (32 bits). The algorithm should theoretically support ids
@@ -320,12 +323,58 @@ describe('useId', () => {
 
     // Confirm that every id matches the expected pattern
     for (let i = 0; i < divs.length; i++) {
-      // Example: :Rclalalalalalalala...:
-      expect(divs[i].id).toMatch(/^:R.(((al)*a?)((la)*l?))*:$/);
+      // Example: _Rclalalalalalalala...:
+      expect(divs[i].id).toMatch(/^_R_.(((al)*a?)((la)*l?))*_$/);
     }
   });
 
-  test('multiple ids in a single component', async () => {
+  it('large ids preserve leading zeros in the overflow', async () => {
+    // Each Wrapper level forks because of the null sibling, so the ids grow
+    // past 30 bits and some of the overflowed characters start with 0s.
+    function Child({children}) {
+      const id = useId();
+      return <div id={id}>{children}</div>;
+    }
+
+    function Wrapper({depth, children}) {
+      if (depth === 0) {
+        return children;
+      }
+      return (
+        <div>
+          {null}
+          <Wrapper depth={depth - 1}>{children}</Wrapper>
+        </div>
+      );
+    }
+
+    function App() {
+      const children = [];
+      for (let i = 0; i < 32; i++) {
+        children.push(
+          <Child key={i}>
+            <Child />
+          </Child>,
+        );
+      }
+      return <Wrapper depth={12}>{children}</Wrapper>;
+    }
+
+    await serverAct(async () => {
+      const {pipe} = ReactDOMFizzServer.renderToPipeableStream(<App />);
+      pipe(writable);
+    });
+    await clientAct(async () => {
+      ReactDOMClient.hydrateRoot(container, <App />);
+    });
+    const ids = Array.from(container.querySelectorAll('div[id]')).map(
+      div => div.id,
+    );
+    expect(ids.length).toBe(64);
+    expect(new Set(ids).size).toBe(64);
+  });
+
+  it('multiple ids in a single component', async () => {
     function App() {
       const id1 = useId();
       const id2 = useId();
@@ -345,12 +394,12 @@ describe('useId', () => {
       <div
         id="container"
       >
-        :R0:, :R0H1:, :R0H2:
+        _R_0_, _R_0H1_, _R_0H2_
       </div>
     `);
   });
 
-  test('local render phase updates', async () => {
+  it('local render phase updates', async () => {
     function App({swap}) {
       const [count, setCount] = useState(0);
       if (count < 3) {
@@ -370,12 +419,325 @@ describe('useId', () => {
       <div
         id="container"
       >
-        :R0:
+        _R_0_
       </div>
     `);
   });
 
-  test('basic incremental hydration', async () => {
+  // @gate enableSuspenseList
+  it('Supports SuspenseList (reveal order independent)', async () => {
+    function Baz({id, children}) {
+      return <span id={id}>{children}</span>;
+    }
+
+    function Bar({children}) {
+      const id = useId();
+      return <Baz id={id}>{children}</Baz>;
+    }
+
+    function Foo() {
+      return (
+        <SuspenseList revealOrder="independent">
+          <Bar>A</Bar>
+          <Bar>B</Bar>
+        </SuspenseList>
+      );
+    }
+
+    await serverAct(async () => {
+      const {pipe} = ReactDOMFizzServer.renderToPipeableStream(<Foo />);
+      pipe(writable);
+    });
+    expect(container).toMatchInlineSnapshot(`
+      <div
+        id="container"
+      >
+        <span
+          id="_R_1_"
+        >
+          A
+        </span>
+        <span
+          id="_R_2_"
+        >
+          B
+        </span>
+      </div>
+    `);
+
+    await clientAct(async () => {
+      ReactDOMClient.hydrateRoot(container, <Foo />);
+    });
+
+    expect(container).toMatchInlineSnapshot(`
+      <div
+        id="container"
+      >
+        <span
+          id="_R_1_"
+        >
+          A
+        </span>
+        <span
+          id="_R_2_"
+        >
+          B
+        </span>
+      </div>
+    `);
+  });
+
+  // @gate enableSuspenseList
+  it('Supports SuspenseList (reveal order "together")', async () => {
+    function Baz({id, children}) {
+      return <span id={id}>{children}</span>;
+    }
+
+    function Bar({children}) {
+      const id = useId();
+      return <Baz id={id}>{children}</Baz>;
+    }
+
+    function Foo() {
+      return (
+        <SuspenseList revealOrder="together">
+          <Bar>A</Bar>
+          <Bar>B</Bar>
+        </SuspenseList>
+      );
+    }
+
+    await serverAct(async () => {
+      const {pipe} = ReactDOMFizzServer.renderToPipeableStream(<Foo />);
+      pipe(writable);
+    });
+    expect(container).toMatchInlineSnapshot(`
+      <div
+        id="container"
+      >
+        <span
+          id="_R_1_"
+        >
+          A
+        </span>
+        <span
+          id="_R_2_"
+        >
+          B
+        </span>
+      </div>
+    `);
+
+    await clientAct(async () => {
+      ReactDOMClient.hydrateRoot(container, <Foo />);
+    });
+
+    expect(container).toMatchInlineSnapshot(`
+      <div
+        id="container"
+      >
+        <span
+          id="_R_1_"
+        >
+          A
+        </span>
+        <span
+          id="_R_2_"
+        >
+          B
+        </span>
+      </div>
+    `);
+  });
+
+  // @gate enableSuspenseList
+  it('Supports SuspenseList (reveal order "forwards")', async () => {
+    function Baz({id, children}) {
+      return <span id={id}>{children}</span>;
+    }
+
+    function Bar({children}) {
+      const id = useId();
+      return <Baz id={id}>{children}</Baz>;
+    }
+
+    function Foo() {
+      return (
+        <SuspenseList revealOrder="forwards" tail="visible">
+          <Bar>A</Bar>
+          <Bar>B</Bar>
+        </SuspenseList>
+      );
+    }
+
+    await serverAct(async () => {
+      const {pipe} = ReactDOMFizzServer.renderToPipeableStream(<Foo />);
+      pipe(writable);
+    });
+    expect(container).toMatchInlineSnapshot(`
+      <div
+        id="container"
+      >
+        <span
+          id="_R_1_"
+        >
+          A
+        </span>
+        <span
+          id="_R_2_"
+        >
+          B
+        </span>
+      </div>
+    `);
+
+    await clientAct(async () => {
+      ReactDOMClient.hydrateRoot(container, <Foo />);
+    });
+
+    expect(container).toMatchInlineSnapshot(`
+      <div
+        id="container"
+      >
+        <span
+          id="_R_1_"
+        >
+          A
+        </span>
+        <span
+          id="_R_2_"
+        >
+          B
+        </span>
+      </div>
+    `);
+  });
+
+  // @gate enableSuspenseList
+  it('Supports SuspenseList (reveal order "backwards") with a single child in a list of many', async () => {
+    function Baz({id, children}) {
+      return <span id={id}>{children}</span>;
+    }
+
+    function Bar({children}) {
+      const id = useId();
+      return <Baz id={id}>{children}</Baz>;
+    }
+
+    function Foo() {
+      return (
+        <SuspenseList revealOrder="unstable_legacy-backwards" tail="visible">
+          {null}
+          <Bar>A</Bar>
+          {null}
+        </SuspenseList>
+      );
+    }
+
+    await serverAct(async () => {
+      const {pipe} = ReactDOMFizzServer.renderToPipeableStream(<Foo />);
+      pipe(writable);
+    });
+    expect(container).toMatchInlineSnapshot(`
+      <div
+        id="container"
+      >
+        <span
+          id="_R_2_"
+        >
+          A
+        </span>
+        <!-- -->
+      </div>
+    `);
+
+    await clientAct(async () => {
+      ReactDOMClient.hydrateRoot(container, <Foo />);
+    });
+
+    expect(container).toMatchInlineSnapshot(`
+      <div
+        id="container"
+      >
+        <span
+          id="_R_2_"
+        >
+          A
+        </span>
+        <!-- -->
+      </div>
+    `);
+  });
+
+  // @gate enableSuspenseList
+  it('Supports SuspenseList (reveal order "backwards")', async () => {
+    function Baz({id, children}) {
+      return <span id={id}>{children}</span>;
+    }
+
+    function Bar({children}) {
+      const id = useId();
+      return <Baz id={id}>{children}</Baz>;
+    }
+
+    function Foo() {
+      return (
+        <SuspenseList revealOrder="unstable_legacy-backwards" tail="visible">
+          <Bar>A</Bar>
+          <Bar>B</Bar>
+        </SuspenseList>
+      );
+    }
+
+    await serverAct(async () => {
+      const {pipe} = ReactDOMFizzServer.renderToPipeableStream(<Foo />);
+      pipe(writable);
+    });
+    expect(container).toMatchInlineSnapshot(`
+      <div
+        id="container"
+      >
+        <span
+          id="_R_1_"
+        >
+          A
+        </span>
+        <span
+          id="_R_2_"
+        >
+          B
+        </span>
+      </div>
+    `);
+
+    // TODO: This is a bug with revealOrder="backwards" in that it hydrates in reverse.
+    await expect(async () => {
+      await clientAct(async () => {
+        ReactDOMClient.hydrateRoot(container, <Foo />);
+      });
+    }).rejects.toThrow(
+      `Hydration failed because the server rendered text didn't match the client. As a result this tree will be regenerated on the client.`,
+    );
+
+    expect(container).toMatchInlineSnapshot(`
+      <div
+        id="container"
+      >
+        <span
+          id="_r_1_"
+        >
+          A
+        </span>
+        <span
+          id="_r_0_"
+        >
+          B
+        </span>
+      </div>
+    `);
+  });
+
+  it('basic incremental hydration', async () => {
     function App() {
       return (
         <div>
@@ -416,7 +778,7 @@ describe('useId', () => {
     `);
   });
 
-  test('inserting/deleting siblings outside a dehydrated Suspense boundary', async () => {
+  it('inserting/deleting siblings outside a dehydrated Suspense boundary', async () => {
     const span = React.createRef(null);
     function App({swap}) {
       // Note: Using a dynamic array so these are treated as insertions and
@@ -500,7 +862,7 @@ describe('useId', () => {
     expect(span.current).toBe(dehydratedSpan);
   });
 
-  test('inserting/deleting siblings inside a dehydrated Suspense boundary', async () => {
+  it('inserting/deleting siblings inside a dehydrated Suspense boundary', async () => {
     const span = React.createRef(null);
     function App({swap}) {
       // Note: Using a dynamic array so these are treated as insertions and
@@ -575,7 +937,7 @@ describe('useId', () => {
     expect(span.current).toBe(dehydratedSpan);
   });
 
-  test('identifierPrefix option', async () => {
+  it('identifierPrefix option', async () => {
     function Child() {
       const id = useId();
       return <div>{id}</div>;
@@ -608,10 +970,10 @@ describe('useId', () => {
         id="container"
       >
         <div>
-          :custom-prefix-R1:
+          _custom-prefix-R_1_
         </div>
         <div>
-          :custom-prefix-R2:
+          _custom-prefix-R_2_
         </div>
       </div>
     `);
@@ -625,13 +987,13 @@ describe('useId', () => {
         id="container"
       >
         <div>
-          :custom-prefix-R1:
+          _custom-prefix-R_1_
         </div>
         <div>
-          :custom-prefix-R2:
+          _custom-prefix-R_2_
         </div>
         <div>
-          :custom-prefix-r0:
+          _custom-prefix-r_0_
         </div>
       </div>
     `);
@@ -672,11 +1034,11 @@ describe('useId', () => {
         id="container"
       >
         <div>
-          :R0:
+          _R_0_
           <!-- -->
            
           <div>
-            :R7:
+            _R_7_
           </div>
         </div>
       </div>
@@ -690,11 +1052,11 @@ describe('useId', () => {
         id="container"
       >
         <div>
-          :R0:
+          _R_0_
           <!-- -->
            
           <div>
-            :R7:
+            _R_7_
           </div>
         </div>
       </div>

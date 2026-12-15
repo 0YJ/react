@@ -14,6 +14,7 @@
 let act;
 let React;
 let ReactDOMClient;
+let assertConsoleErrorDev;
 
 describe('ReactJSXElementValidator', () => {
   let Component;
@@ -22,13 +23,13 @@ describe('ReactJSXElementValidator', () => {
   beforeEach(() => {
     jest.resetModules();
 
-    act = require('internal-test-utils').act;
+    ({act, assertConsoleErrorDev} = require('internal-test-utils'));
     React = require('react');
     ReactDOMClient = require('react-dom/client');
 
     Component = class extends React.Component {
       render() {
-        return <div />;
+        return <div>{this.props.children}</div>;
       }
     };
 
@@ -41,14 +42,17 @@ describe('ReactJSXElementValidator', () => {
   });
 
   it('warns for keys for arrays of elements in children position', async () => {
-    await expect(async () => {
-      const container = document.createElement('div');
-      const root = ReactDOMClient.createRoot(container);
+    const container = document.createElement('div');
+    const root = ReactDOMClient.createRoot(container);
 
-      await act(() => {
-        root.render(<Component>{[<Component />, <Component />]}</Component>);
-      });
-    }).toErrorDev('Each child in a list should have a unique "key" prop.');
+    await act(() => {
+      root.render(<Component>{[<Component />, <Component />]}</Component>);
+    });
+    assertConsoleErrorDev([
+      'Each child in a list should have a unique "key" prop.\n\n' +
+        'Check the render method of `Component`. See https://react.dev/link/warning-keys for more information.\n' +
+        '    in Component (at **)',
+    ]);
   });
 
   it('warns for keys for arrays of elements with owner info', async () => {
@@ -64,16 +68,16 @@ describe('ReactJSXElementValidator', () => {
       }
     }
 
-    await expect(async () => {
-      const container = document.createElement('div');
-      const root = ReactDOMClient.createRoot(container);
-      await act(() => {
-        root.render(<ComponentWrapper />);
-      });
-    }).toErrorDev([
+    const container = document.createElement('div');
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => {
+      root.render(<ComponentWrapper />);
+    });
+    assertConsoleErrorDev([
       'Each child in a list should have a unique "key" prop.' +
-        '\n\nCheck the render method of `InnerComponent`. ' +
-        'It was passed a child from ComponentWrapper. ',
+        '\n\nCheck the render method of `Component`. ' +
+        'It was passed a child from ComponentWrapper. See https://react.dev/link/warning-keys for more information.\n' +
+        '    in ComponentWrapper (at **)',
     ]);
   });
 
@@ -90,14 +94,18 @@ describe('ReactJSXElementValidator', () => {
       },
     };
 
-    await expect(async () => {
-      const container = document.createElement('div');
-      const root = ReactDOMClient.createRoot(container);
+    const container = document.createElement('div');
+    const root = ReactDOMClient.createRoot(container);
 
-      await act(() => {
-        root.render(<Component>{iterable}</Component>);
-      });
-    }).toErrorDev('Each child in a list should have a unique "key" prop.');
+    await act(() => {
+      root.render(<Component>{iterable}</Component>);
+    });
+    assertConsoleErrorDev([
+      'Each child in a list should have a unique "key" prop.\n\n' +
+        'Check the render method of `Component`. It was passed a child from div. ' +
+        'See https://react.dev/link/warning-keys for more information.\n' +
+        '    in Component (at **)',
+    ]);
   });
 
   it('does not warn for arrays of elements with keys', async () => {
@@ -151,11 +159,9 @@ describe('ReactJSXElementValidator', () => {
     };
     iterable.entries = iterable['@@iterator'];
 
-    const container = document.createElement('div');
-    const root = ReactDOMClient.createRoot(container);
-    await act(() => {
-      root.render(<Component>{iterable}</Component>);
-    });
+    // This only applies to the warning during construction.
+    // We do warn if it's actually rendered.
+    <Component>{iterable}</Component>;
   });
 
   it('does not warn when the element is directly as children', async () => {
@@ -186,48 +192,20 @@ describe('ReactJSXElementValidator', () => {
         return <MyComp />;
       }
     }
-    await expect(async () => {
-      const container = document.createElement('div');
-      const root = ReactDOMClient.createRoot(container);
+    const container = document.createElement('div');
+    const root = ReactDOMClient.createRoot(container);
 
-      await act(() => {
-        root.render(<ParentComp />);
-      });
-    }).toErrorDev(
-      'Each child in a list should have a unique "key" prop. ' +
+    await act(() => {
+      root.render(<ParentComp />);
+    });
+    assertConsoleErrorDev([
+      'Each child in a list should have a unique "key" prop.' +
+        '\n\nCheck the render method of `ParentComp`. It was passed a child from MyComp. ' +
         'See https://react.dev/link/warning-keys for more information.\n' +
+        '    in div (at **)\n' +
         '    in MyComp (at **)\n' +
         '    in ParentComp (at **)',
-    );
-  });
-
-  it('gives a helpful error when passing null, undefined, or boolean', () => {
-    const Undefined = undefined;
-    const Null = null;
-    const True = true;
-    const Div = 'div';
-    expect(() => void (<Undefined />)).toErrorDev(
-      'Warning: React.jsx: type is invalid -- expected a string ' +
-        '(for built-in components) or a class/function (for composite ' +
-        'components) but got: undefined. You likely forgot to export your ' +
-        "component from the file it's defined in, or you might have mixed up " +
-        'default and named imports.',
-      {withoutStack: true},
-    );
-    expect(() => void (<Null />)).toErrorDev(
-      'Warning: React.jsx: type is invalid -- expected a string ' +
-        '(for built-in components) or a class/function (for composite ' +
-        'components) but got: null.',
-      {withoutStack: true},
-    );
-    expect(() => void (<True />)).toErrorDev(
-      'Warning: React.jsx: type is invalid -- expected a string ' +
-        '(for built-in components) or a class/function (for composite ' +
-        'components) but got: boolean.',
-      {withoutStack: true},
-    );
-    // No error expected
-    void (<Div />);
+    ]);
   });
 
   it('warns for fragments with illegal attributes', async () => {
@@ -237,19 +215,19 @@ describe('ReactJSXElementValidator', () => {
       }
     }
 
-    await expect(async () => {
-      const container = document.createElement('div');
-      const root = ReactDOMClient.createRoot(container);
-      await act(() => {
-        root.render(<Foo />);
-      });
-    }).toErrorDev(
+    const container = document.createElement('div');
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => {
+      root.render(<Foo />);
+    });
+    assertConsoleErrorDev([
       'Invalid prop `a` supplied to `React.Fragment`. React.Fragment ' +
-        'can only have `key` and `children` props.',
-    );
+        'can only have `key`, `ref`, and `children` props.\n' +
+        '    in Foo (at **)',
+    ]);
   });
 
-  it('warns for fragments with refs', async () => {
+  it('does not warn for fragments with refs', async () => {
     class Foo extends React.Component {
       render() {
         return (
@@ -263,23 +241,11 @@ describe('ReactJSXElementValidator', () => {
       }
     }
 
-    if (gate(flags => flags.enableRefAsProp)) {
-      await expect(async () => {
-        const container = document.createElement('div');
-        const root = ReactDOMClient.createRoot(container);
-        await act(() => {
-          root.render(<Foo />);
-        });
-      }).toErrorDev('Invalid prop `ref` supplied to `React.Fragment`.');
-    } else {
-      await expect(async () => {
-        const container = document.createElement('div');
-        const root = ReactDOMClient.createRoot(container);
-        await act(() => {
-          root.render(<Foo />);
-        });
-      }).toErrorDev('Invalid attribute `ref` supplied to `React.Fragment`.');
-    }
+    const container = document.createElement('div');
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => {
+      root.render(<Foo />);
+    });
   });
 
   it('does not warn for fragments of multiple elements without keys', async () => {
@@ -296,21 +262,24 @@ describe('ReactJSXElementValidator', () => {
   });
 
   it('warns for fragments of multiple elements with same key', async () => {
-    await expect(async () => {
-      const container = document.createElement('div');
-      const root = ReactDOMClient.createRoot(container);
-      await act(() => {
-        root.render(
-          <>
-            <span key="a">1</span>
-            <span key="a">2</span>
-            <span key="b">3</span>
-          </>,
-        );
-      });
-    }).toErrorDev('Encountered two children with the same key, `a`.', {
-      withoutStack: true,
+    const container = document.createElement('div');
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => {
+      root.render(
+        <>
+          <span key="a">1</span>
+          <span key="a">2</span>
+          <span key="b">3</span>
+        </>,
+      );
     });
+    assertConsoleErrorDev([
+      'Encountered two children with the same key, `a`. ' +
+        'Keys should be unique so that components maintain their identity across updates. ' +
+        'Non-unique keys may cause children to be duplicated and/or omitted — ' +
+        'the behavior is unsupported and could change in a future version.\n' +
+        '    in span (at **)',
+    ]);
   });
 
   it('does not call lazy initializers eagerly', () => {

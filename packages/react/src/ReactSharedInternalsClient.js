@@ -8,22 +8,33 @@
  */
 
 import type {Dispatcher} from 'react-reconciler/src/ReactInternalTypes';
-import type {CacheDispatcher} from 'react-reconciler/src/ReactInternalTypes';
-import type {BatchConfigTransition} from 'react-reconciler/src/ReactFiberTracingMarkerComponent';
-import type {Fiber} from 'react-reconciler/src/ReactInternalTypes';
+import type {AsyncDispatcher} from 'react-reconciler/src/ReactInternalTypes';
+import type {Transition} from './ReactStartTransition';
+import type {GestureProvider, GestureOptions} from 'shared/ReactTypes';
 
-import {disableStringRefs} from 'shared/ReactFeatureFlags';
+import {enableGestureTransition} from 'shared/ReactFeatureFlags';
+
+type onStartTransitionFinish = (Transition, mixed) => void;
+type onStartGestureTransitionFinish = (
+  Transition,
+  GestureProvider,
+  ?GestureOptions,
+) => () => void;
 
 export type SharedStateClient = {
   H: null | Dispatcher, // ReactCurrentDispatcher for Hooks
-  C: null | CacheDispatcher, // ReactCurrentCache for Cache
-  T: null | BatchConfigTransition, // ReactCurrentBatchConfig for Transitions
+  A: null | AsyncDispatcher, // ReactCurrentCache for Cache
+  T: null | Transition, // ReactCurrentBatchConfig for Transitions
+  S: null | onStartTransitionFinish,
+  G: null | onStartGestureTransitionFinish,
 
-  // DEV-only-ish
-  owner: null | Fiber, // ReactCurrentOwner is Fiber on the Client, null in Fizz. Flight uses SharedStateServer.
+  // DEV-only
 
   // ReactCurrentActQueue
   actQueue: null | Array<RendererTask>,
+
+  // When zero this means we're outside an async startTransition.
+  asyncTransitions: number,
 
   // Used to reproduce behavior of `batchedUpdates` in legacy mode.
   isBatchingLegacy: boolean,
@@ -38,53 +49,34 @@ export type SharedStateClient = {
   thrownErrors: Array<mixed>,
 
   // ReactDebugCurrentFrame
-  setExtraStackFrame: (stack: null | string) => void,
   getCurrentStack: null | (() => string),
-  getStackAddendum: () => string,
+
+  // ReactOwnerStackReset
+  recentlyCreatedOwnerStacks: 0,
 };
 
 export type RendererTask = boolean => RendererTask | null;
 
-const ReactSharedInternals: SharedStateClient = ({
+const ReactSharedInternals: SharedStateClient = {
   H: null,
-  C: null,
+  A: null,
   T: null,
-}: any);
-
-if (__DEV__ || !disableStringRefs) {
-  ReactSharedInternals.owner = null;
+  S: null,
+} as any;
+if (enableGestureTransition) {
+  ReactSharedInternals.G = null;
 }
 
 if (__DEV__) {
   ReactSharedInternals.actQueue = null;
+  ReactSharedInternals.asyncTransitions = 0;
   ReactSharedInternals.isBatchingLegacy = false;
   ReactSharedInternals.didScheduleLegacyUpdate = false;
   ReactSharedInternals.didUsePromise = false;
   ReactSharedInternals.thrownErrors = [];
-
-  let currentExtraStackFrame = (null: null | string);
-  ReactSharedInternals.setExtraStackFrame = function (stack: null | string) {
-    currentExtraStackFrame = stack;
-  };
   // Stack implementation injected by the current renderer.
-  ReactSharedInternals.getCurrentStack = (null: null | (() => string));
-
-  ReactSharedInternals.getStackAddendum = function (): string {
-    let stack = '';
-
-    // Add an extra top frame while an element is being validated
-    if (currentExtraStackFrame) {
-      stack += currentExtraStackFrame;
-    }
-
-    // Delegate to the injected renderer-specific implementation
-    const impl = ReactSharedInternals.getCurrentStack;
-    if (impl) {
-      stack += impl() || '';
-    }
-
-    return stack;
-  };
+  ReactSharedInternals.getCurrentStack = null as null | (() => string);
+  ReactSharedInternals.recentlyCreatedOwnerStacks = 0;
 }
 
 export default ReactSharedInternals;

@@ -15,106 +15,108 @@ import typeof * as DynamicFeatureFlags from './ReactFeatureFlags.www-dynamic';
 const dynamicFeatureFlags: DynamicFeatureFlags = require('ReactFeatureFlags');
 
 export const {
-  enableTrustedTypesIntegration,
-  enableDebugTracing,
-  enableLazyContextPropagation,
-  enableUnifiedSyncLane,
+  alwaysThrottleRetries,
+  disableLegacyContextForFunctionComponents,
+  disableSchedulerTimeoutInWorkLoop,
+  enableInfiniteRenderLoopDetection,
+  enableInfiniteRenderLoopDetectionForceThrow,
+  enableConditionalUseWarning,
+  enableNoCloningMemoCache,
+  enableObjectFiber,
   enableRetryLaneExpiration,
   enableTransitionTracing,
-  enableDeferRootSchedulingToMicrotask,
-  alwaysThrottleRetries,
-  enableDO_NOT_USE_disableStrictPassiveEffect,
-  disableSchedulerTimeoutInWorkLoop,
-  enableUseDeferredValueInitialArg,
+  enableSuspenseThrottleConfig,
   retryLaneExpirationMs,
   syncLaneExpirationMs,
   transitionLaneExpirationMs,
-  enableInfiniteRenderLoopDetection,
-  enableRenderableContext,
-  enableRefAsProp,
-  favorSafetyOverHydrationPerf,
-  disableDefaultPropsExceptForClasses,
+  enableSuspenseyImages,
+  enableViewTransition,
+  enableScrollEndPolyfill,
+  enableInternalInstanceMap,
+  enableViewTransitionParentEnterExit,
 } = dynamicFeatureFlags;
 
 // On WWW, __EXPERIMENTAL__ is used for a new modern build.
 // It's not used anywhere in production yet.
 
-export const debugRenderPhaseSideEffectsForStrictMode = __DEV__;
 export const enableProfilerTimer = __PROFILE__;
 export const enableProfilerCommitHooks = __PROFILE__;
 export const enableProfilerNestedUpdatePhase = __PROFILE__;
 export const enableUpdaterTracking = __PROFILE__;
+export const enableSuspenseAvoidThisFallback: boolean = true;
 
-export const enableSuspenseAvoidThisFallback = true;
-export const enableSuspenseAvoidThisFallbackFizz = false;
+export const enableCPUSuspense: boolean = true;
+export const enableMoveBefore: boolean = false;
+export const disableInputAttributeSyncing: boolean = false;
+export const enableLegacyFBSupport: boolean = true;
 
-export const disableIEWorkarounds = true;
-export const enableCPUSuspense = true;
-export const enableUseMemoCacheHook = true;
-export const enableUseEffectEventHook = true;
-export const enableFilterEmptyStringAttributesDOM = true;
-export const enableAsyncActions = true;
-export const disableInputAttributeSyncing = false;
-export const enableLegacyFBSupport = true;
+export const enableYieldingBeforePassive: boolean = false;
+
+export const enableThrottledScheduling: boolean = false;
+
+export const enableComponentPerformanceTrack: boolean = true;
+
+export const enablePerformanceIssueReporting: boolean = false;
 
 // Logs additional User Timing API marks for use with an experimental profiling tool.
 export const enableSchedulingProfiler: boolean =
   __PROFILE__ && dynamicFeatureFlags.enableSchedulingProfiler;
 
 export const disableLegacyContext = __EXPERIMENTAL__;
-export const enableGetInspectorDataForInstanceInProduction = false;
 
-export const enableCache = true;
-export const enableLegacyCache = true;
-export const enableFetchInstrumentation = false;
+export const enableLegacyCache: boolean = true;
 
-export const enableBinaryFlight = false;
-export const enableTaint = false;
+export const enableAsyncIterableChildren: boolean = false;
+export const enableFlightWeakThenables: boolean = false;
+export const enableFlightTee: boolean = false;
+export const enableFlightObjectReferences: boolean = false;
+export const enableFlightLedgers: boolean = false;
 
-export const enablePostpone = false;
+export const enableTaint: boolean = false;
 
 // TODO: www currently relies on this feature. It's disabled in open source.
 // Need to remove it.
-export const disableCommentsAsDOMContainers = false;
+export const disableCommentsAsDOMContainers: boolean = false;
 
-export const enableCreateEventHandleAPI = true;
+export const enableCreateEventHandleAPI: boolean = true;
 
-export const enableScopeAPI = true;
+export const enableScopeAPI: boolean = true;
 
-export const enableSuspenseCallback = true;
+export const enableSuspenseCallback: boolean = true;
 
-export const enableLegacyHidden = true;
-
-export const enableComponentStackLocations = true;
+export const enableLegacyHidden: boolean = true;
 
 export const disableTextareaChildren = __EXPERIMENTAL__;
 
-export const allowConcurrentByDefault = true;
+export const enableFizzExternalRuntime: boolean = true;
 
-export const consoleManagedByDevToolsDuringStrictMode = true;
+export const passChildrenWhenCloningPersistedNodes: boolean = false;
 
-export const enableFizzExternalRuntime = true;
+export const disableClientCache: boolean = true;
 
-export const forceConcurrentByDefaultForTesting = false;
+export const enableReactTestRendererWarning: boolean = false;
 
-export const passChildrenWhenCloningPersistedNodes = false;
+export const enableGestureTransition: boolean = false;
 
-export const enableAsyncDebugInfo = false;
-export const disableClientCache = true;
+export const enableFizzBlockingRender: boolean = true;
+export const enableSrcObject: boolean = false;
+export const enableHydrationChangeEvent: boolean = false;
+export const enableDefaultTransitionIndicator: boolean = true;
 
-export const enableServerComponentKeys = true;
-export const enableServerComponentLogs = true;
+export const ownerStackLimit = 1e4;
 
-export const enableReactTestRendererWarning = false;
-export const useModernStrictMode = true;
+export const enableOptimisticKey: boolean = false;
 
-// TODO: Roll out with GK. Don't keep as dynamic flag for too long, though,
-// because JSX is an extremely hot path.
-export const disableStringRefs = false;
-
-export const disableLegacyMode = __EXPERIMENTAL__;
-
-export const disableDOMTestUtils = false;
+// These flags are only used by eslint-plugin-react-hooks, which has its own
+// fork at ReactFeatureFlags.eslint-plugin.www.js with the www-specific values.
+// Edit that file to change the www values for these flags.
+export const eprh_enableUseKeyedStateCompilerLint: boolean = false;
+export const eprh_enableVerboseNoSetStateInEffectCompilerLint: boolean = false;
+export const eprh_enableExhaustiveEffectDependenciesCompilerLint:
+  | 'off'
+  | 'all'
+  | 'extra-only'
+  | 'missing-only' = 'off';
 
 // Flow magic to verify the exports of this file match the original version.
-((((null: any): ExportsType): FeatureFlagsType): ExportsType);
+null as any as ExportsType as FeatureFlagsType as ExportsType;

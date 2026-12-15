@@ -54,7 +54,9 @@ export default function ReloadAndProfileButton({
     // For now, let's just skip doing it entirely to avoid paying snapshot costs for data we don't need.
     // startProfiling();
 
-    bridge.send('reloadAndProfile', recordChangeDescriptions);
+    bridge.send('reloadAndProfile', {
+      recordChangeDescriptions,
+    });
   }, [bridge, recordChangeDescriptions]);
 
   if (!supportsReloadAndProfile) {

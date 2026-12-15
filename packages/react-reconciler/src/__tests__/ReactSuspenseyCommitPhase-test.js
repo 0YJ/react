@@ -7,6 +7,7 @@ let Suspense;
 let Activity;
 let SuspenseList;
 let useMemo;
+let useState;
 let Scheduler;
 let act;
 let assertLog;
@@ -23,8 +24,9 @@ describe('ReactSuspenseyCommitPhase', () => {
     if (gate(flags => flags.enableSuspenseList)) {
       SuspenseList = React.unstable_SuspenseList;
     }
-    Activity = React.unstable_Activity;
+    Activity = React.Activity;
     useMemo = React.useMemo;
+    useState = React.useState;
     startTransition = React.startTransition;
     resolveSuspenseyThing = ReactNoop.resolveSuspenseyThing;
     getSuspenseyThingStatus = ReactNoop.getSuspenseyThingStatus;
@@ -44,12 +46,14 @@ describe('ReactSuspenseyCommitPhase', () => {
     return (
       <suspensey-thing
         src={src}
+        timeout={100}
         onLoadStart={() => Scheduler.log(`Image requested [${src}]`)}
       />
     );
   }
 
-  test('suspend commit during initial mount', async () => {
+  // @gate enableSuspenseyImages
+  it('suspend commit during initial mount', async () => {
     const root = ReactNoop.createRoot();
     await act(async () => {
       startTransition(() => {
@@ -69,7 +73,8 @@ describe('ReactSuspenseyCommitPhase', () => {
     expect(root).toMatchRenderedOutput(<suspensey-thing src="A" />);
   });
 
-  test('suspend commit during update', async () => {
+  // @gate enableSuspenseyImages
+  it('suspend commit during update', async () => {
     const root = ReactNoop.createRoot();
     await act(() => resolveSuspenseyThing('A'));
     await act(async () => {
@@ -104,7 +109,52 @@ describe('ReactSuspenseyCommitPhase', () => {
     expect(root).toMatchRenderedOutput(<suspensey-thing src="B" />);
   });
 
-  test('does not suspend commit during urgent update', async () => {
+  // @gate enableSuspenseyImages
+  it('suspend commit during initial mount at the root', async () => {
+    const root = ReactNoop.createRoot();
+    await act(async () => {
+      startTransition(() => {
+        root.render(<SuspenseyImage src="A" />);
+      });
+    });
+    assertLog(['Image requested [A]']);
+    expect(getSuspenseyThingStatus('A')).toBe('pending');
+    expect(root).toMatchRenderedOutput(null);
+
+    resolveSuspenseyThing('A');
+    expect(getSuspenseyThingStatus('A')).toBe('fulfilled');
+    expect(root).toMatchRenderedOutput(<suspensey-thing src="A" />);
+  });
+
+  // @gate enableSuspenseyImages
+  it('suspend commit during update at the root', async () => {
+    const root = ReactNoop.createRoot();
+    await act(() => resolveSuspenseyThing('A'));
+    expect(getSuspenseyThingStatus('A')).toBe('fulfilled');
+    expect(root).toMatchRenderedOutput(null);
+    await act(async () => {
+      startTransition(() => {
+        root.render(<SuspenseyImage src="A" />);
+      });
+    });
+    expect(root).toMatchRenderedOutput(<suspensey-thing src="A" />);
+
+    await act(async () => {
+      startTransition(() => {
+        root.render(<SuspenseyImage src="B" />);
+      });
+    });
+    assertLog(['Image requested [B]']);
+    expect(getSuspenseyThingStatus('B')).toBe('pending');
+    expect(root).toMatchRenderedOutput(<suspensey-thing src="A" />);
+
+    resolveSuspenseyThing('B');
+    expect(getSuspenseyThingStatus('B')).toBe('fulfilled');
+    expect(root).toMatchRenderedOutput(<suspensey-thing src="B" />);
+  });
+
+  // @gate enableSuspenseyImages
+  it('suspend commit during urgent initial mount', async () => {
     const root = ReactNoop.createRoot();
     await act(async () => {
       root.render(
@@ -113,17 +163,140 @@ describe('ReactSuspenseyCommitPhase', () => {
         </Suspense>,
       );
     });
-    // We intentionally don't preload during an urgent update because the
-    // resource will be inserted synchronously, anyway.
-    // TODO: Maybe we should, though? Could be that the browser is able to start
-    // the preload in background even though the main thread is blocked. Likely
-    // a micro-optimization either way because typically new content is loaded
-    // during a transition, not an urgent render.
-    expect(getSuspenseyThingStatus('A')).toBe(null);
+    assertLog(['Image requested [A]', 'Loading...']);
+    expect(getSuspenseyThingStatus('A')).toBe('pending');
+    expect(root).toMatchRenderedOutput('Loading...');
+
+    resolveSuspenseyThing('A');
+    expect(getSuspenseyThingStatus('A')).toBe('fulfilled');
     expect(root).toMatchRenderedOutput(<suspensey-thing src="A" />);
   });
 
-  test('an urgent update interrupts a suspended commit', async () => {
+  // @gate enableSuspenseyImages
+  it('suspend commit during urgent update', async () => {
+    const root = ReactNoop.createRoot();
+    await act(() => resolveSuspenseyThing('A'));
+    expect(getSuspenseyThingStatus('A')).toBe('fulfilled');
+    await act(async () => {
+      root.render(
+        <Suspense fallback={<Text text="Loading..." />}>
+          <SuspenseyImage src="A" />
+        </Suspense>,
+      );
+    });
+    expect(root).toMatchRenderedOutput(<suspensey-thing src="A" />);
+
+    resolveSuspenseyThing('A');
+    expect(getSuspenseyThingStatus('A')).toBe('fulfilled');
+    expect(root).toMatchRenderedOutput(<suspensey-thing src="A" />);
+
+    await act(async () => {
+      root.render(
+        <Suspense fallback={<Text text="Loading..." />}>
+          <SuspenseyImage src="B" />
+        </Suspense>,
+      );
+    });
+    assertLog(['Image requested [B]', 'Loading...']);
+    expect(getSuspenseyThingStatus('B')).toBe('pending');
+    expect(root).toMatchRenderedOutput(
+      <>
+        <suspensey-thing src="A" hidden={true} />
+        {'Loading...'}
+      </>,
+    );
+
+    resolveSuspenseyThing('B');
+    expect(getSuspenseyThingStatus('B')).toBe('fulfilled');
+    expect(root).toMatchRenderedOutput(<suspensey-thing src="B" />);
+  });
+
+  // @gate enableSuspenseyImages
+  it('suspends commit during urgent initial mount at the root', async () => {
+    const root = ReactNoop.createRoot();
+    await act(async () => {
+      root.render(<SuspenseyImage src="A" />);
+    });
+    assertLog(['Image requested [A]']);
+    expect(getSuspenseyThingStatus('A')).toBe('pending');
+    expect(root).toMatchRenderedOutput(null);
+
+    resolveSuspenseyThing('A');
+    expect(getSuspenseyThingStatus('A')).toBe('fulfilled');
+    expect(root).toMatchRenderedOutput(<suspensey-thing src="A" />);
+  });
+
+  // @gate enableSuspenseyImages
+  it('suspends commit during urgent update at the root', async () => {
+    const root = ReactNoop.createRoot();
+    await act(() => resolveSuspenseyThing('A'));
+    expect(getSuspenseyThingStatus('A')).toBe('fulfilled');
+    expect(root).toMatchRenderedOutput(null);
+    await act(async () => {
+      root.render(<SuspenseyImage src="A" />);
+    });
+    expect(root).toMatchRenderedOutput(<suspensey-thing src="A" />);
+
+    await act(async () => {
+      root.render(<SuspenseyImage src="B" />);
+    });
+    assertLog(['Image requested [B]']);
+    expect(getSuspenseyThingStatus('B')).toBe('pending');
+    expect(root).toMatchRenderedOutput(<suspensey-thing src="A" />);
+
+    resolveSuspenseyThing('B');
+    expect(getSuspenseyThingStatus('B')).toBe('fulfilled');
+    expect(root).toMatchRenderedOutput(<suspensey-thing src="B" />);
+  });
+
+  // @gate enableSuspenseyImages
+  it('does suspend commit during urgent initial mount at the root when sync rendering', async () => {
+    const root = ReactNoop.createRoot();
+    await act(async () => {
+      ReactNoop.flushSync(() => {
+        root.render(<SuspenseyImage src="A" />);
+      });
+    });
+    assertLog(['Image requested [A]']);
+    expect(getSuspenseyThingStatus('A')).toBe('pending');
+    // Suspend the initial mount
+    expect(root).toMatchRenderedOutput(null);
+
+    resolveSuspenseyThing('A');
+    expect(getSuspenseyThingStatus('A')).toBe('fulfilled');
+    expect(root).toMatchRenderedOutput(<suspensey-thing src="A" />);
+  });
+
+  // @gate enableSuspenseyImages
+  it('does suspend commit during urgent update at the root when sync rendering', async () => {
+    const root = ReactNoop.createRoot();
+    await act(() => resolveSuspenseyThing('A'));
+    expect(getSuspenseyThingStatus('A')).toBe('fulfilled');
+    expect(root).toMatchRenderedOutput(null);
+    await act(async () => {
+      ReactNoop.flushSync(() => {
+        root.render(<SuspenseyImage src="A" />);
+      });
+    });
+    expect(root).toMatchRenderedOutput(<suspensey-thing src="A" />);
+
+    await act(async () => {
+      ReactNoop.flushSync(() => {
+        root.render(<SuspenseyImage src="B" />);
+      });
+    });
+    assertLog(['Image requested [B]']);
+    expect(getSuspenseyThingStatus('B')).toBe('pending');
+    // Suspend and remain on previous screen
+    expect(root).toMatchRenderedOutput(<suspensey-thing src="A" />);
+
+    resolveSuspenseyThing('B');
+    expect(getSuspenseyThingStatus('B')).toBe('fulfilled');
+    expect(root).toMatchRenderedOutput(<suspensey-thing src="B" />);
+  });
+
+  // @gate enableSuspenseyImages
+  it('an urgent update interrupts a suspended commit', async () => {
     const root = ReactNoop.createRoot();
 
     // Mount an image. This transition will suspend because it's not inside a
@@ -145,7 +318,8 @@ describe('ReactSuspenseyCommitPhase', () => {
     expect(root).toMatchRenderedOutput('Something else');
   });
 
-  test('a transition update interrupts a suspended commit', async () => {
+  // @gate enableSuspenseyImages
+  it('a transition update interrupts a suspended commit', async () => {
     const root = ReactNoop.createRoot();
 
     // Mount an image. This transition will suspend because it's not inside a
@@ -169,11 +343,11 @@ describe('ReactSuspenseyCommitPhase', () => {
     expect(root).toMatchRenderedOutput('Something else');
   });
 
-  // @gate enableSuspenseList
-  test('demonstrate current behavior when used with SuspenseList (not ideal)', async () => {
+  // @gate enableSuspenseList && enableSuspenseyImages
+  it('demonstrate current behavior when used with SuspenseList (not ideal)', async () => {
     function App() {
       return (
-        <SuspenseList revealOrder="forwards">
+        <SuspenseList revealOrder="forwards" tail="visible">
           <Suspense fallback={<Text text="Loading A" />}>
             <SuspenseyImage src="A" />
           </Suspense>
@@ -221,7 +395,8 @@ describe('ReactSuspenseyCommitPhase', () => {
     );
   });
 
-  test('avoid triggering a fallback if resource loads immediately', async () => {
+  // @gate enableSuspenseyImages
+  it('avoid triggering a fallback if resource loads immediately', async () => {
     const root = ReactNoop.createRoot();
     await act(async () => {
       startTransition(() => {
@@ -269,8 +444,8 @@ describe('ReactSuspenseyCommitPhase', () => {
     );
   });
 
-  // @gate enableActivity
-  test("host instances don't suspend during prerendering, but do suspend when they are revealed", async () => {
+  // @gate enableSuspenseyImages
+  it("host instances don't suspend during prerendering, but do suspend when they are revealed", async () => {
     function More() {
       Scheduler.log('More');
       return <SuspenseyImage src="More" />;
@@ -328,6 +503,168 @@ describe('ReactSuspenseyCommitPhase', () => {
       <>
         <div>Main Content</div>
         <suspensey-thing src="More" />
+      </>,
+    );
+  });
+
+  // FIXME: Should pass with `enableYieldingBeforePassive`
+  // @gate !enableYieldingBeforePassive && enableSuspenseyImages
+  it('runs passive effects after suspended commit resolves', async () => {
+    function Effect() {
+      React.useEffect(() => {
+        Scheduler.log('flush effect');
+      });
+      return <Text text="render effect" />;
+    }
+
+    const root = ReactNoop.createRoot();
+
+    await act(() => {
+      root.render(
+        <Suspense fallback={<Text text="Loading..." />}>
+          <Effect />
+          <SuspenseyImage src="A" />
+        </Suspense>,
+      );
+    });
+
+    assertLog([
+      'render effect',
+      'Image requested [A]',
+      'Loading...',
+      'render effect',
+    ]);
+    expect(root).toMatchRenderedOutput('Loading...');
+
+    await act(() => {
+      resolveSuspenseyThing('A');
+    });
+
+    assertLog(['flush effect']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        {'render effect'}
+        <suspensey-thing src="A" />
+      </>,
+    );
+  });
+
+  // @gate enableSuspenseyImages
+  it('commits a transition that waits for an image after an idle update', async () => {
+    let setIdleText;
+    function Idle() {
+      const [text, setText] = useState('Idle 0');
+      setIdleText = setText;
+      return <Text text={text} />;
+    }
+
+    function App({src}) {
+      return (
+        <>
+          {src !== null ? <SuspenseyImage src={src} /> : null}
+          <Idle />
+        </>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App src={null} />);
+    });
+    assertLog(['Idle 0']);
+
+    // The transition is finished, but the commit waits for the image.
+    await act(() => {
+      startTransition(() => {
+        root.render(<App src="A" />);
+      });
+    });
+    assertLog(['Image requested [A]', 'Idle 0']);
+    expect(root).toMatchRenderedOutput('Idle 0');
+
+    // An idle update cancels the commit. Idle work does not start until the
+    // transition is done, so the transition renders again and waits again.
+    await act(() => {
+      ReactNoop.idleUpdates(() => {
+        setIdleText('Idle 1');
+      });
+    });
+    assertLog(['Idle 0']);
+    expect(root).toMatchRenderedOutput('Idle 0');
+
+    // The image loads. The transition commits, and then the idle update.
+    await act(() => {
+      resolveSuspenseyThing('A');
+    });
+    assertLog(['Idle 1']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <suspensey-thing src="A" />
+        Idle 1
+      </>,
+    );
+  });
+
+  // @gate enableSuspenseyImages
+  it('commits a transition that waits for an image after another root renders and an idle update', async () => {
+    let setIdleText;
+    function Idle() {
+      const [text, setText] = useState('Idle 0');
+      setIdleText = setText;
+      return <Text text={text} />;
+    }
+
+    function App({src}) {
+      return (
+        <>
+          {src !== null ? <SuspenseyImage src={src} /> : null}
+          <Idle />
+        </>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App src={null} />);
+    });
+    assertLog(['Idle 0']);
+
+    // The transition is finished, but the commit waits for the image.
+    await act(() => {
+      startTransition(() => {
+        root.render(<App src="A" />);
+      });
+    });
+    assertLog(['Image requested [A]', 'Idle 0']);
+    expect(root).toMatchRenderedOutput('Idle 0');
+
+    // Another root renders while the commit waits.
+    const otherRoot = ReactNoop.createRoot();
+    await act(() => {
+      otherRoot.render(<Text text="Other root" />);
+    });
+    assertLog(['Other root']);
+    expect(otherRoot).toMatchRenderedOutput('Other root');
+
+    // An idle update cancels the commit. Idle work does not start until the
+    // transition is done, so the transition renders again and waits again.
+    await act(() => {
+      ReactNoop.idleUpdates(() => {
+        setIdleText('Idle 1');
+      });
+    });
+    assertLog(['Idle 0']);
+    expect(root).toMatchRenderedOutput('Idle 0');
+
+    // The image loads. The transition commits, and then the idle update.
+    await act(() => {
+      resolveSuspenseyThing('A');
+    });
+    assertLog(['Idle 1']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <suspensey-thing src="A" />
+        Idle 1
       </>,
     );
   });

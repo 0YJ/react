@@ -13,6 +13,7 @@ describe('forwardRef', () => {
   let React;
   let ReactNoop;
   let waitForAll;
+  let assertConsoleErrorDev;
 
   beforeEach(() => {
     jest.resetModules();
@@ -21,6 +22,7 @@ describe('forwardRef', () => {
 
     const InternalTestUtils = require('internal-test-utils');
     waitForAll = InternalTestUtils.waitForAll;
+    assertConsoleErrorDev = InternalTestUtils.assertConsoleErrorDev;
   });
 
   it('should update refs when switching between children', async () => {
@@ -74,67 +76,28 @@ describe('forwardRef', () => {
     expect(ref.current).toBe(null);
   });
 
-  // @gate !disableDefaultPropsExceptForClasses
-  it('should support defaultProps', async () => {
-    function FunctionComponent({forwardedRef, optional, required}) {
-      return (
-        <div ref={forwardedRef}>
-          {optional}
-          {required}
-        </div>
-      );
-    }
-
-    const RefForwardingComponent = React.forwardRef(
-      function NamedFunction(props, ref) {
-        return <FunctionComponent {...props} forwardedRef={ref} />;
-      },
-    );
-    RefForwardingComponent.defaultProps = {
-      optional: 'default',
-    };
-
-    const ref = React.createRef();
-
-    ReactNoop.render(
-      <RefForwardingComponent ref={ref} optional="foo" required="bar" />,
-    );
-    await waitForAll([]);
-    expect(ref.current.children).toEqual([
-      {text: 'foo', hidden: false},
-      {text: 'bar', hidden: false},
-    ]);
-
-    ReactNoop.render(<RefForwardingComponent ref={ref} required="foo" />);
-    await waitForAll([]);
-    expect(ref.current.children).toEqual([
-      {text: 'default', hidden: false},
-      {text: 'foo', hidden: false},
-    ]);
-  });
-
   it('should warn if not provided a callback during creation', () => {
-    expect(() => React.forwardRef(undefined)).toErrorDev(
+    React.forwardRef(undefined);
+    assertConsoleErrorDev([
       'forwardRef requires a render function but was given undefined.',
-      {withoutStack: true},
-    );
-    expect(() => React.forwardRef(null)).toErrorDev(
+    ]);
+
+    React.forwardRef(null);
+    assertConsoleErrorDev([
       'forwardRef requires a render function but was given null.',
-      {
-        withoutStack: true,
-      },
-    );
-    expect(() => React.forwardRef('foo')).toErrorDev(
+    ]);
+
+    React.forwardRef('foo');
+    assertConsoleErrorDev([
       'forwardRef requires a render function but was given string.',
-      {withoutStack: true},
-    );
+    ]);
   });
 
   it('should warn if no render function is provided', () => {
-    expect(React.forwardRef).toErrorDev(
+    React.forwardRef();
+    assertConsoleErrorDev([
       'forwardRef requires a render function but was given undefined.',
-      {withoutStack: true},
-    );
+    ]);
   });
 
   it('should warn if the render function provided has defaultProps attributes', () => {
@@ -143,11 +106,11 @@ describe('forwardRef', () => {
     }
     renderWithDefaultProps.defaultProps = {};
 
-    expect(() => React.forwardRef(renderWithDefaultProps)).toErrorDev(
+    React.forwardRef(renderWithDefaultProps);
+    assertConsoleErrorDev([
       'forwardRef render functions do not support defaultProps. ' +
         'Did you accidentally pass a React component?',
-      {withoutStack: true},
-    );
+    ]);
   });
 
   it('should not warn if the render function provided does not use any parameter', () => {
@@ -159,11 +122,11 @@ describe('forwardRef', () => {
   it('should warn if the render function provided does not use the forwarded ref parameter', () => {
     const arityOfOne = props => <div {...props} />;
 
-    expect(() => React.forwardRef(arityOfOne)).toErrorDev(
+    React.forwardRef(arityOfOne);
+    assertConsoleErrorDev([
       'forwardRef render functions accept exactly two parameters: props and ref. ' +
         'Did you forget to use the ref parameter?',
-      {withoutStack: true},
-    );
+    ]);
   });
 
   it('should not warn if the render function provided use exactly two parameters', () => {
@@ -174,11 +137,11 @@ describe('forwardRef', () => {
   it('should warn if the render function provided expects to use more than two parameters', () => {
     const arityOfThree = (props, ref, x) => <div {...props} ref={ref} x={x} />;
 
-    expect(() => React.forwardRef(arityOfThree)).toErrorDev(
+    React.forwardRef(arityOfThree);
+    assertConsoleErrorDev([
       'forwardRef render functions accept exactly two parameters: props and ref. ' +
         'Any additional parameter will be undefined.',
-      {withoutStack: true},
-    );
+    ]);
   });
 
   it('should skip forwardRef in the stack if neither displayName nor name are present', async () => {
@@ -190,12 +153,14 @@ describe('forwardRef', () => {
         <RefForwardingComponent />
       </p>,
     );
-    await expect(async () => {
-      await waitForAll([]);
-    }).toErrorDev(
-      'Each child in a list should have a unique "key" prop. See https://react.dev/link/warning-keys for more information.\n' +
-        '    in p (at **)',
-    );
+    await waitForAll([]);
+    assertConsoleErrorDev([
+      'Each child in a list should have a unique "key" prop.' +
+        '\n\nCheck the top-level render call using <ForwardRef>. It was passed a child from ForwardRef. ' +
+        'See https://react.dev/link/warning-keys for more information.\n' +
+        '    in span (at **)\n' +
+        '    in **/forwardRef-test.js:**:** (at **)',
+    ]);
   });
 
   it('should use the inner function name for the stack', async () => {
@@ -207,33 +172,36 @@ describe('forwardRef', () => {
         <RefForwardingComponent />
       </p>,
     );
-    await expect(async () => {
-      await waitForAll([]);
-    }).toErrorDev(
-      'Each child in a list should have a unique "key" prop. See https://react.dev/link/warning-keys for more information.\n' +
-        '    in Inner (at **)\n' +
-        '    in p (at **)',
-    );
+
+    await waitForAll([]);
+    assertConsoleErrorDev([
+      'Each child in a list should have a unique "key" prop.' +
+        '\n\nCheck the top-level render call using <ForwardRef(Inner)>. It was passed a child from ForwardRef(Inner). ' +
+        'See https://react.dev/link/warning-keys for more information.\n' +
+        '    in span (at **)\n' +
+        '    in Inner (at **)',
+    ]);
   });
 
-  it('should use the inner displayName in the stack', async () => {
+  it('should use the inner name in the stack', async () => {
     const fn = (props, ref) => {
       return [<span />];
     };
-    fn.displayName = 'Inner';
+    Object.defineProperty(fn, 'name', {value: 'Inner'});
     const RefForwardingComponent = React.forwardRef(fn);
     ReactNoop.render(
       <p>
         <RefForwardingComponent />
       </p>,
     );
-    await expect(async () => {
-      await waitForAll([]);
-    }).toErrorDev(
-      'Each child in a list should have a unique "key" prop. See https://react.dev/link/warning-keys for more information.\n' +
-        '    in Inner (at **)\n' +
-        '    in p (at **)',
-    );
+    await waitForAll([]);
+    assertConsoleErrorDev([
+      'Each child in a list should have a unique "key" prop.' +
+        '\n\nCheck the top-level render call using <ForwardRef(Inner)>. It was passed a child from ForwardRef(Inner). ' +
+        'See https://react.dev/link/warning-keys for more information.\n' +
+        '    in span (at **)\n' +
+        '    in Inner (at **)',
+    ]);
   });
 
   it('can use the outer displayName in the stack', async () => {
@@ -246,20 +214,21 @@ describe('forwardRef', () => {
         <RefForwardingComponent />
       </p>,
     );
-    await expect(async () => {
-      await waitForAll([]);
-    }).toErrorDev(
-      'Each child in a list should have a unique "key" prop. See https://react.dev/link/warning-keys for more information.\n' +
-        '    in Outer (at **)\n' +
-        '    in p (at **)',
-    );
+    await waitForAll([]);
+    assertConsoleErrorDev([
+      'Each child in a list should have a unique "key" prop.' +
+        '\n\nCheck the top-level render call using <Outer>. It was passed a child from Outer. ' +
+        'See https://react.dev/link/warning-keys for more information.\n' +
+        '    in span (at **)\n' +
+        '    in Outer (at **)',
+    ]);
   });
 
-  it('should prefer the inner to the outer displayName in the stack', async () => {
+  it('should prefer the inner name to the outer displayName in the stack', async () => {
     const fn = (props, ref) => {
       return [<span />];
     };
-    fn.displayName = 'Inner';
+    Object.defineProperty(fn, 'name', {value: 'Inner'});
     const RefForwardingComponent = React.forwardRef(fn);
     RefForwardingComponent.displayName = 'Outer';
     ReactNoop.render(
@@ -267,13 +236,14 @@ describe('forwardRef', () => {
         <RefForwardingComponent />
       </p>,
     );
-    await expect(async () => {
-      await waitForAll([]);
-    }).toErrorDev(
-      'Each child in a list should have a unique "key" prop. See https://react.dev/link/warning-keys for more information.\n' +
-        '    in Inner (at **)\n' +
-        '    in p (at **)',
-    );
+    await waitForAll([]);
+    assertConsoleErrorDev([
+      'Each child in a list should have a unique "key" prop.' +
+        '\n\nCheck the top-level render call using <Outer>. It was passed a child from Outer. ' +
+        'See https://react.dev/link/warning-keys for more information.\n' +
+        '    in span (at **)\n' +
+        '    in Inner (at **)',
+    ]);
   });
 
   it('should not bailout if forwardRef is not wrapped in memo', async () => {
@@ -404,19 +374,15 @@ describe('forwardRef', () => {
   });
 
   it('warns on forwardRef(memo(...))', () => {
-    expect(() => {
-      React.forwardRef(
-        React.memo((props, ref) => {
-          return null;
-        }),
-      );
-    }).toErrorDev(
-      [
-        'Warning: forwardRef requires a render function but received a `memo` ' +
-          'component. Instead of forwardRef(memo(...)), use ' +
-          'memo(forwardRef(...)).',
-      ],
-      {withoutStack: true},
+    React.forwardRef(
+      React.memo((props, ref) => {
+        return null;
+      }),
     );
+    assertConsoleErrorDev([
+      'forwardRef requires a render function but received a `memo` ' +
+        'component. Instead of forwardRef(memo(...)), use ' +
+        'memo(forwardRef(...)).',
+    ]);
   });
 });

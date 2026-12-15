@@ -14,6 +14,7 @@ import {
   HostHoistable,
   HostSingleton,
   LazyComponent,
+  ActivityComponent,
   SuspenseComponent,
   SuspenseListComponent,
   FunctionComponent,
@@ -22,6 +23,8 @@ import {
   ClassComponent,
   HostText,
 } from './ReactWorkTags';
+
+import {enableSrcObject} from 'shared/ReactFeatureFlags';
 
 import {REACT_ELEMENT_TYPE} from 'shared/ReactSymbols';
 import assign from 'shared/assign';
@@ -81,6 +84,8 @@ function describeFiberType(fiber: Fiber): null | string {
       return fiber.type;
     case LazyComponent:
       return 'Lazy';
+    case ActivityComponent:
+      return 'Activity';
     case SuspenseComponent:
       return 'Suspense';
     case SuspenseListComponent:
@@ -101,7 +106,7 @@ function describeFiberType(fiber: Fiber): null | string {
   }
 }
 
-const needsEscaping = /["'&<>\n\t]/;
+const needsEscaping = /["'&<>\n\t]|^\s|\s$/;
 
 function describeTextNode(content: string, maxLength: number): string {
   if (needsEscaping.test(content)) {
@@ -192,8 +197,8 @@ function describeValue(value: mixed, maxLength: number): string {
       if (isArray(value)) {
         return '[...]';
       }
-      if ((value: any).$$typeof === REACT_ELEMENT_TYPE) {
-        const type = getComponentNameFromType((value: any).type);
+      if ((value as any).$$typeof === REACT_ELEMENT_TYPE) {
+        const type = getComponentNameFromType((value as any).type);
         return type ? '<' + type + '>' : '<...>';
       }
       const name = objectName(value);
@@ -222,11 +227,13 @@ function describeValue(value: mixed, maxLength: number): string {
             (properties === '' ? '' : ',') + propName + ':' + propValue;
         }
         return '{' + properties + '}';
+      } else if (enableSrcObject && (name === 'Blob' || name === 'File')) {
+        return name + ':' + (value as any).type;
       }
       return name;
     }
     case 'function': {
-      const name = (value: any).displayName || value.name;
+      const name = (value as any).displayName || value.name;
       return name ? 'function ' + name : 'function';
     }
     default:
@@ -498,9 +505,15 @@ function describeElementDiff(
     typeof clientChildren === 'number' ||
     typeof clientChildren === 'bigint'
   ) {
-    // The client has children but it's not considered a difference from the server.
-    // $FlowFixMe[unsafe-addition]
-    content += describeTextDiff('' + clientChildren, undefined, indent + 1);
+    if (serverChildren == null) {
+      // This is a new string child.
+      // $FlowFixMe[unsafe-addition]
+      content += describeTextDiff('' + clientChildren, null, indent + 1);
+    } else {
+      // The client has children but it's not considered a difference from the server.
+      // $FlowFixMe[unsafe-addition]
+      content += describeTextDiff('' + clientChildren, undefined, indent + 1);
+    }
   }
   return content;
 }
@@ -554,6 +567,7 @@ function describeNode(node: HydrationDiffNode, indent: number): string {
   if (node.fiber.tag === HostText) {
     // Text Node
     selfContent = describeTextDiff(clientProps, node.serverProps, indent);
+    indent++;
   } else {
     const type = describeFiberType(node.fiber);
     if (type !== null) {
@@ -564,9 +578,7 @@ function describeNode(node: HydrationDiffNode, indent: number): string {
         indent++;
       } else if (node.serverProps === null) {
         selfContent = describeExpandedElement(type, clientProps, added(indent));
-        // If this was an insertion we won't step down further. Any tail
-        // are considered siblings so we don't indent.
-        // TODO: Model this a little better.
+        indent++;
       } else if (typeof node.serverProps === 'string') {
         if (__DEV__) {
           console.error(
@@ -611,6 +623,9 @@ function describeNode(node: HydrationDiffNode, indent: number): string {
 
   // Deleted tail nodes
   const serverTail = node.serverTail;
+  if (node.serverProps === null) {
+    indent--;
+  }
   for (let i = 0; i < serverTail.length; i++) {
     const tailNode = serverTail[i];
     if (typeof tailNode === 'string') {

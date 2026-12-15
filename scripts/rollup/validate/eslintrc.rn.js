@@ -14,6 +14,11 @@ module.exports = {
     Proxy: 'readonly',
     WeakMap: 'readonly',
     WeakSet: 'readonly',
+    WeakRef: 'readonly',
+    // React Native isn't required to provide Promise. The reconciler only uses
+    // it behind a `typeof Promise` feature test, to preserve async context
+    // across Suspense pings, so declaring it here is safe.
+    Promise: 'readonly',
 
     Int8Array: 'readonly',
     Uint8Array: 'readonly',
@@ -34,16 +39,14 @@ module.exports = {
 
     FinalizationRegistry: 'readonly',
 
+    ScrollTimeline: 'readonly',
+    navigation: 'readonly',
+
     // Vendor specific
     MSApp: 'readonly',
     __REACT_DEVTOOLS_GLOBAL_HOOK__: 'readonly',
     // FB
     __DEV__: 'readonly',
-    // Fabric. See https://github.com/facebook/react/pull/15490
-    // for more information
-    nativeFabricUIManager: 'readonly',
-    // RN flag to enable microtasks
-    RN$enableMicrotasksInReact: 'readonly',
     // Trusted Types
     trustedTypes: 'readonly',
     // RN supports this
@@ -73,6 +76,17 @@ module.exports = {
   rules: {
     'no-undef': 'error',
     'no-shadow-restricted-names': 'error',
+    'no-restricted-syntax': [
+      'error',
+      // TODO: Can be removed once we upgrade GCC to a version without `optimizeArgumentsArray` optimization.
+      {
+        selector: 'Identifier[name=/^JSCompiler_OptimizeArgumentsArray_/]',
+        message:
+          'Google Closure Compiler optimized `arguments` access. ' +
+          'This affects function arity. ' +
+          'Create a reference to `arguments` to avoid this optimization',
+      },
+    ],
   },
 
   // These plugins aren't used, but eslint complains if an eslint-ignore comment
