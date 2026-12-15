@@ -16,7 +16,6 @@ import {
   possibleRegistrationNames,
 } from '../events/EventRegistry';
 
-import {canUseDOM} from 'shared/ExecutionEnvironment';
 import {checkHtmlStringCoercion} from 'shared/CheckStringCoercion';
 import {checkAttributeStringCoercion} from 'shared/CheckStringCoercion';
 import {checkControlledValueProps} from '../shared/ReactControlledValuePropTypes';
@@ -48,9 +47,8 @@ import {
   updateTextarea,
   restoreControlledTextareaState,
 } from './ReactDOMTextarea';
+import {setSrcObject} from './ReactDOMSrcObject';
 import {validateTextNesting} from './validateDOMNesting';
-import {track} from './inputValueTracking';
-import setInnerHTML from './setInnerHTML';
 import setTextContent from './setTextContent';
 import {
   createDangerousStringForStyles,
@@ -65,10 +63,16 @@ import {validateProperties as validateInputProperties} from '../shared/ReactDOMN
 import {validateProperties as validateUnknownProperties} from '../shared/ReactDOMUnknownPropertyHook';
 import sanitizeURL from '../shared/sanitizeURL';
 
+import noop from 'shared/noop';
+
+import {trackHostMutation} from 'react-reconciler/src/ReactFiberMutationTracking';
+
 import {
-  disableIEWorkarounds,
-  enableTrustedTypesIntegration,
-  enableFilterEmptyStringAttributesDOM,
+  enableHydrationChangeEvent,
+  enableScrollEndPolyfill,
+  enableSrcObject,
+  enableViewTransition,
+  enableViewTransitionParentEnterExit,
 } from 'shared/ReactFeatureFlags';
 import {
   mediaEventTypes,
@@ -82,19 +86,9 @@ let didWarnFormActionName = false;
 let didWarnFormActionTarget = false;
 let didWarnFormActionMethod = false;
 let didWarnForNewBooleanPropsWithEmptyValue: {[string]: boolean};
-let canDiffStyleForHydrationWarning;
+let didWarnPopoverTargetObject = false;
 if (__DEV__) {
   didWarnForNewBooleanPropsWithEmptyValue = {};
-  // IE 11 parses & normalizes the style attribute as opposed to other
-  // browsers. It adds spaces and sorts the properties in some
-  // non-alphabetical order. Handling that would require sorting CSS
-  // properties in the client & server versions or applying
-  // `expectedStyle` to a temporary DOM node to read its `style` attribute
-  // normalized. Since it only affects IE, we're skipping style warnings
-  // in that browser completely in favor of doing all that work.
-  // See https://github.com/facebook/react/issues/11807
-  canDiffStyleForHydrationWarning =
-    disableIEWorkarounds || (canUseDOM && !document.documentMode);
 }
 
 function validatePropertiesInDevelopment(type: string, props: any) {
@@ -241,6 +235,36 @@ function warnForPropDifference(
   }
 }
 
+function hasViewTransition(htmlElement: HTMLElement): boolean {
+  return !!(
+    htmlElement.getAttribute('vt-share') ||
+    htmlElement.getAttribute('vt-exit') ||
+    htmlElement.getAttribute('vt-enter') ||
+    htmlElement.getAttribute('vt-update') ||
+    (enableViewTransitionParentEnterExit &&
+      (htmlElement.getAttribute('vt-parent-enter') ||
+        htmlElement.getAttribute('vt-parent-exit')))
+  );
+}
+
+function isExpectedViewTransitionName(htmlElement: HTMLElement): boolean {
+  if (!hasViewTransition(htmlElement)) {
+    // We didn't expect to see a view transition name applied.
+    return false;
+  }
+  const expectedVtName = htmlElement.getAttribute('vt-name');
+  const actualVtName: string = (htmlElement.style as any)[
+    'view-transition-name'
+  ];
+  if (expectedVtName) {
+    return expectedVtName === actualVtName;
+  } else {
+    // Auto-generated name.
+    // TODO: If Fizz starts applying a prefix to this name, we need to consider that.
+    return actualVtName.startsWith('_T_');
+  }
+}
+
 function warnForExtraAttributes(
   domElement: Element,
   attributeNames: Set<string>,
@@ -248,10 +272,28 @@ function warnForExtraAttributes(
 ) {
   if (__DEV__) {
     attributeNames.forEach(function (attributeName) {
-      serverDifferences[getPropNameFromAttributeName(attributeName)] =
-        attributeName === 'style'
-          ? getStylesObjectFromElement(domElement)
-          : domElement.getAttribute(attributeName);
+      if (attributeName === 'style') {
+        if (domElement.getAttribute(attributeName) === '') {
+          // Skip empty style. It's fine.
+          return;
+        }
+        const htmlElement = domElement as any as HTMLElement;
+        const style = htmlElement.style;
+        const isOnlyVTStyles =
+          (style.length === 1 && style[0] === 'view-transition-name') ||
+          (style.length === 2 &&
+            style[0] === 'view-transition-class' &&
+            style[1] === 'view-transition-name');
+        if (isOnlyVTStyles && isExpectedViewTransitionName(htmlElement)) {
+          // If the only extra style was the view-transition-name that we applied from the Fizz
+          // runtime, then we should ignore it.
+        } else {
+          serverDifferences.style = getStylesObjectFromElement(domElement);
+        }
+      } else {
+        serverDifferences[getPropNameFromAttributeName(attributeName)] =
+          domElement.getAttribute(attributeName);
+      }
     });
   }
 }
@@ -284,12 +326,12 @@ function normalizeHTML(parent: Element, html: string) {
     // We could have created a separate document here to avoid
     // re-initializing custom elements if they exist. But this breaks
     // how <noscript> is being handled. So we use the same document.
-    // See the discussion in https://github.com/facebook/react/pull/11157.
+    // See the discussion in https://github.com/react/react/pull/11157.
     const testElement =
       parent.namespaceURI === MATH_NAMESPACE ||
       parent.namespaceURI === SVG_NAMESPACE
         ? parent.ownerDocument.createElementNS(
-            (parent.namespaceURI: any),
+            parent.namespaceURI as any,
             parent.tagName,
           )
         : parent.ownerDocument.createElement(parent.tagName);
@@ -310,7 +352,8 @@ function normalizeMarkupForTextOrAttribute(markup: mixed): string {
   if (__DEV__) {
     checkHtmlStringCoercion(markup);
   }
-  const markupString = typeof markup === 'string' ? markup : '' + (markup: any);
+  const markupString =
+    typeof markup === 'string' ? markup : '' + (markup as any);
   return markupString
     .replace(NORMALIZE_NEWLINES_REGEX, '\n')
     .replace(NORMALIZE_NULL_AND_REPLACEMENT_REGEX, '');
@@ -328,8 +371,6 @@ function checkForUnmatchedText(
   return false;
 }
 
-function noop() {}
-
 export function trapClickOnNonInteractiveElement(node: HTMLElement) {
   // Mobile Safari does not fire properly bubble click events on
   // non-interactive elements, which means delegated click listeners do not
@@ -337,10 +378,16 @@ export function trapClickOnNonInteractiveElement(node: HTMLElement) {
   // listener on the target node.
   // https://www.quirksmode.org/blog/archives/2010/09/click_event_del.html
   // Just set it using the onclick property so that we don't have to manage any
-  // bookkeeping for it. Not sure if we need to clear it when the listener is
-  // removed.
+  // bookkeeping for it. HostSingleton release clears the property only if it
+  // still points to this noop.
   // TODO: Only do this for the relevant Safaris maybe?
   node.onclick = noop;
+}
+
+export function clearClickListener(node: HTMLElement) {
+  if (node.onclick === noop) {
+    node.onclick = null;
+  }
 }
 
 const xlinkNamespace = 'http://www.w3.org/1999/xlink';
@@ -358,12 +405,12 @@ function setProp(
     case 'children': {
       if (typeof value === 'string') {
         if (__DEV__) {
-          validateTextNesting(value, tag);
+          validateTextNesting(value, tag, false);
         }
         // Avoid setting initial textContent when the text is empty. In IE11 setting
         // textContent on a <textarea> will cause the placeholder to not
         // show within the <textarea> until it has been focused and blurred again.
-        // https://github.com/facebook/react/issues/6731#issuecomment-254874553
+        // https://github.com/react/react/issues/6731#issuecomment-254874553
         const canSetTextContent =
           tag !== 'body' && (tag !== 'textarea' || value !== '');
         if (canSetTextContent) {
@@ -372,13 +419,15 @@ function setProp(
       } else if (typeof value === 'number' || typeof value === 'bigint') {
         if (__DEV__) {
           // $FlowFixMe[unsafe-addition] Flow doesn't want us to use `+` operator with string and bigint
-          validateTextNesting('' + value, tag);
+          validateTextNesting('' + value, tag, false);
         }
         const canSetTextContent = tag !== 'body';
         if (canSetTextContent) {
           // $FlowFixMe[unsafe-addition] Flow doesn't want us to use `+` operator with string and bigint
           setTextContent(domElement, '' + value);
         }
+      } else {
+        return;
       }
       break;
     }
@@ -402,40 +451,77 @@ function setProp(
     }
     case 'style': {
       setValueForStyles(domElement, value, prevValue);
-      break;
+      return;
     }
     // These attributes accept URLs. These must not allow javascript: URLS.
-    case 'src':
-    case 'href': {
-      if (enableFilterEmptyStringAttributesDOM) {
-        if (
-          value === '' &&
-          // <a href=""> is fine for "reload" links.
-          !(tag === 'a' && key === 'href')
-        ) {
-          if (__DEV__) {
-            if (key === 'src') {
-              console.error(
-                'An empty string ("") was passed to the %s attribute. ' +
-                  'This may cause the browser to download the whole page again over the network. ' +
-                  'To fix this, either do not render the element at all ' +
-                  'or pass null to %s instead of an empty string.',
-                key,
-                key,
-              );
-            } else {
-              console.error(
-                'An empty string ("") was passed to the %s attribute. ' +
-                  'To fix this, either do not render the element at all ' +
-                  'or pass null to %s instead of an empty string.',
-                key,
-                key,
-              );
-            }
+    case 'data':
+      if (tag !== 'object') {
+        setValueForKnownAttribute(domElement, 'data', value);
+        break;
+      }
+    // fallthrough
+    case 'src': {
+      if (enableSrcObject && typeof value === 'object' && value !== null) {
+        // Some tags support object sources like Blob, File, MediaSource and MediaStream.
+        if (tag === 'img' || tag === 'video' || tag === 'audio') {
+          try {
+            setSrcObject(domElement, tag, value);
+            break;
+          } catch (x) {
+            // If URL.createObjectURL() errors, it was probably some other object type
+            // that should be toString:ed instead, so we just fall-through to the normal
+            // path.
           }
-          domElement.removeAttribute(key);
-          break;
+        } else {
+          if (__DEV__) {
+            try {
+              // This should always error.
+              URL.revokeObjectURL(URL.createObjectURL(value as any));
+              if (tag === 'source') {
+                console.error(
+                  'Passing Blob, MediaSource or MediaStream to <source src> is not supported. ' +
+                    'Pass it directly to <img src>, <video src> or <audio src> instead.',
+                );
+              } else {
+                console.error(
+                  'Passing Blob, MediaSource or MediaStream to <%s src> is not supported.',
+                  tag,
+                );
+              }
+            } catch (x) {}
+          }
         }
+      }
+      // Fallthrough
+    }
+    case 'href': {
+      if (
+        value === '' &&
+        // <a href=""> is fine for "reload" links.
+        !(tag === 'a' && key === 'href')
+      ) {
+        if (__DEV__) {
+          if (key === 'src') {
+            console.error(
+              'An empty string ("") was passed to the %s attribute. ' +
+                'This may cause the browser to download the whole page again over the network. ' +
+                'To fix this, either do not render the element at all ' +
+                'or pass null to %s instead of an empty string.',
+              key,
+              key,
+            );
+          } else {
+            console.error(
+              'An empty string ("") was passed to the %s attribute. ' +
+                'To fix this, either do not render the element at all ' +
+                'or pass null to %s instead of an empty string.',
+              key,
+              key,
+            );
+          }
+        }
+        domElement.removeAttribute(key);
+        break;
       }
       if (
         value == null ||
@@ -446,14 +532,10 @@ function setProp(
         domElement.removeAttribute(key);
         break;
       }
-      // `setAttribute` with objects becomes only `[object]` in IE8/9,
-      // ('' + value) makes it output the correct toString()-value.
       if (__DEV__) {
         checkAttributeStringCoercion(value, key);
       }
-      const sanitizedValue = (sanitizeURL(
-        enableTrustedTypesIntegration ? value : '' + (value: any),
-      ): any);
+      const sanitizedValue = sanitizeURL(value) as any;
       domElement.setAttribute(key, sanitizedValue);
       break;
     }
@@ -517,14 +599,10 @@ function setProp(
         domElement.removeAttribute(key);
         break;
       }
-      // `setAttribute` with objects becomes only `[object]` in IE8/9,
-      // ('' + value) makes it output the correct toString()-value.
       if (__DEV__) {
         checkAttributeStringCoercion(value, key);
       }
-      const sanitizedValue = (sanitizeURL(
-        enableTrustedTypesIntegration ? value : '' + (value: any),
-      ): any);
+      const sanitizedValue = sanitizeURL(value) as any;
       domElement.setAttribute(key, sanitizedValue);
       break;
     }
@@ -534,9 +612,9 @@ function setProp(
         if (__DEV__ && typeof value !== 'function') {
           warnForInvalidEventListener(key, value);
         }
-        trapClickOnNonInteractiveElement(((domElement: any): HTMLElement));
+        trapClickOnNonInteractiveElement(domElement as any as HTMLElement);
       }
-      break;
+      return;
     }
     case 'onScroll': {
       if (value != null) {
@@ -545,7 +623,7 @@ function setProp(
         }
         listenToNonDelegatedEvent('scroll', domElement);
       }
-      break;
+      return;
     }
     case 'onScrollEnd': {
       if (value != null) {
@@ -553,8 +631,12 @@ function setProp(
           warnForInvalidEventListener(key, value);
         }
         listenToNonDelegatedEvent('scrollend', domElement);
+        if (enableScrollEndPolyfill) {
+          // For use by the polyfill.
+          listenToNonDelegatedEvent('scroll', domElement);
+        }
       }
-      break;
+      return;
     }
     case 'dangerouslySetInnerHTML': {
       if (value != null) {
@@ -572,10 +654,10 @@ function setProp(
               'Can only set one of `children` or `props.dangerouslySetInnerHTML`.',
             );
           }
-          if (disableIEWorkarounds) {
+          const lastHtml: any =
+            prevValue != null ? (prevValue as any).__html : undefined;
+          if (lastHtml !== nextHtml) {
             domElement.innerHTML = nextHtml;
-          } else {
-            setInnerHTML(domElement, nextHtml);
           }
         }
       }
@@ -584,12 +666,12 @@ function setProp(
     // Note: `option.selected` is not updated if `select.multiple` is
     // disabled with `removeAttribute`. We have special logic for handling this.
     case 'multiple': {
-      (domElement: any).multiple =
+      (domElement as any).multiple =
         value && typeof value !== 'function' && typeof value !== 'symbol';
       break;
     }
     case 'muted': {
-      (domElement: any).muted =
+      (domElement as any).muted =
         value && typeof value !== 'function' && typeof value !== 'symbol';
       break;
     }
@@ -620,14 +702,10 @@ function setProp(
         domElement.removeAttribute('xlink:href');
         break;
       }
-      // `setAttribute` with objects becomes only `[object]` in IE8/9,
-      // ('' + value) makes it output the correct toString()-value.
       if (__DEV__) {
         checkAttributeStringCoercion(value, key);
       }
-      const sanitizedValue = (sanitizeURL(
-        enableTrustedTypesIntegration ? value : '' + (value: any),
-      ): any);
+      const sanitizedValue = sanitizeURL(value) as any;
       domElement.setAttributeNS(xlinkNamespace, 'xlink:href', sanitizedValue);
       break;
     }
@@ -653,10 +731,7 @@ function setProp(
         if (__DEV__) {
           checkAttributeStringCoercion(value, key);
         }
-        domElement.setAttribute(
-          key,
-          enableTrustedTypesIntegration ? (value: any) : '' + (value: any),
-        );
+        domElement.setAttribute(key, value as any);
       } else {
         domElement.removeAttribute(key);
       }
@@ -682,6 +757,7 @@ function setProp(
     case 'async':
     case 'autoPlay':
     case 'controls':
+    case 'credentialless':
     case 'default':
     case 'defer':
     case 'disabled':
@@ -725,7 +801,7 @@ function setProp(
         if (__DEV__) {
           checkAttributeStringCoercion(value, key);
         }
-        domElement.setAttribute(key, (value: any));
+        domElement.setAttribute(key, value as any);
       } else {
         domElement.removeAttribute(key);
       }
@@ -741,12 +817,12 @@ function setProp(
         typeof value !== 'function' &&
         typeof value !== 'symbol' &&
         !isNaN(value) &&
-        (value: any) >= 1
+        (value as any) >= 1
       ) {
         if (__DEV__) {
           checkAttributeStringCoercion(value, key);
         }
-        domElement.setAttribute(key, (value: any));
+        domElement.setAttribute(key, value as any);
       } else {
         domElement.removeAttribute(key);
       }
@@ -764,12 +840,17 @@ function setProp(
         if (__DEV__) {
           checkAttributeStringCoercion(value, key);
         }
-        domElement.setAttribute(key, (value: any));
+        domElement.setAttribute(key, value as any);
       } else {
         domElement.removeAttribute(key);
       }
       break;
     }
+    case 'popover':
+      listenToNonDelegatedEvent('beforetoggle', domElement);
+      listenToNonDelegatedEvent('toggle', domElement);
+      setValueForAttribute(domElement, 'popover', value);
+      break;
     case 'xlinkActuate':
       setValueForNamespacedAttribute(
         domElement,
@@ -860,7 +941,21 @@ function setProp(
     }
     case 'innerText':
     case 'textContent':
-      break;
+      return;
+    case 'popoverTarget':
+      if (__DEV__) {
+        if (
+          !didWarnPopoverTargetObject &&
+          value != null &&
+          typeof value === 'object'
+        ) {
+          didWarnPopoverTargetObject = true;
+          console.error(
+            'The `popoverTarget` prop expects the ID of an Element as a string. Received %s instead.',
+            value,
+          );
+        }
+      }
     // Fall through
     default: {
       if (
@@ -876,12 +971,16 @@ function setProp(
         ) {
           warnForInvalidEventListener(key, value);
         }
+        // Updating events doesn't affect the visuals.
+        return;
       } else {
         const attributeName = getAttributeAlias(key);
         setValueForAttribute(domElement, attributeName, value);
       }
     }
   }
+  // To avoid marking things as host mutations we do early returns above.
+  trackHostMutation();
 }
 
 function setPropOnCustomElement(
@@ -895,7 +994,7 @@ function setPropOnCustomElement(
   switch (key) {
     case 'style': {
       setValueForStyles(domElement, value, prevValue);
-      break;
+      return;
     }
     case 'dangerouslySetInnerHTML': {
       if (value != null) {
@@ -913,10 +1012,10 @@ function setPropOnCustomElement(
               'Can only set one of `children` or `props.dangerouslySetInnerHTML`.',
             );
           }
-          if (disableIEWorkarounds) {
+          const lastHtml: any =
+            prevValue != null ? (prevValue as any).__html : undefined;
+          if (lastHtml !== nextHtml) {
             domElement.innerHTML = nextHtml;
-          } else {
-            setInnerHTML(domElement, nextHtml);
           }
         }
       }
@@ -928,6 +1027,8 @@ function setPropOnCustomElement(
       } else if (typeof value === 'number' || typeof value === 'bigint') {
         // $FlowFixMe[unsafe-addition] Flow doesn't want us to use `+` operator with string and bigint
         setTextContent(domElement, '' + value);
+      } else {
+        return;
       }
       break;
     }
@@ -938,7 +1039,7 @@ function setPropOnCustomElement(
         }
         listenToNonDelegatedEvent('scroll', domElement);
       }
-      break;
+      return;
     }
     case 'onScrollEnd': {
       if (value != null) {
@@ -946,8 +1047,12 @@ function setPropOnCustomElement(
           warnForInvalidEventListener(key, value);
         }
         listenToNonDelegatedEvent('scrollend', domElement);
+        if (enableScrollEndPolyfill) {
+          // For use by the polyfill.
+          listenToNonDelegatedEvent('scroll', domElement);
+        }
       }
-      break;
+      return;
     }
     case 'onClick': {
       // TODO: This cast may not be sound for SVG, MathML or custom elements.
@@ -955,31 +1060,36 @@ function setPropOnCustomElement(
         if (__DEV__ && typeof value !== 'function') {
           warnForInvalidEventListener(key, value);
         }
-        trapClickOnNonInteractiveElement(((domElement: any): HTMLElement));
+        trapClickOnNonInteractiveElement(domElement as any as HTMLElement);
       }
-      break;
+      return;
     }
     case 'suppressContentEditableWarning':
     case 'suppressHydrationWarning':
     case 'innerHTML':
     case 'ref': {
       // Noop
-      break;
+      return;
     }
     case 'innerText': // Properties
     case 'textContent':
-      break;
+      return;
     // Fall through
     default: {
       if (registrationNameDependencies.hasOwnProperty(key)) {
         if (__DEV__ && value != null && typeof value !== 'function') {
           warnForInvalidEventListener(key, value);
         }
+        return;
       } else {
         setValueForPropertyOnCustomComponent(domElement, key, value);
+        // We track mutations inside this call.
+        return;
       }
     }
   }
+  // To avoid marking things as host mutations we do early returns above.
+  trackHostMutation();
 }
 
 export function setInitialProperties(
@@ -1004,6 +1114,53 @@ export function setInitialProperties(
     case 'li': {
       // Fast track the most common tag types
       break;
+    }
+    // img tags previously were implemented as void elements with non delegated events however Safari (and possibly Firefox)
+    // begin fetching the image as soon as the `src` or `srcSet` property is set and if we set these before other properties
+    // that can modify the request (such as crossorigin) or the resource fetch (such as sizes) then the browser will load
+    // the wrong thing or load more than one thing. This implementation ensures src and srcSet are set on the instance last
+    case 'img': {
+      listenToNonDelegatedEvent('error', domElement);
+      listenToNonDelegatedEvent('load', domElement);
+      // Mostly a port of Void Element logic with special casing to ensure srcset and src are set last
+      let hasSrc = false;
+      let hasSrcSet = false;
+      for (const propKey in props) {
+        if (!props.hasOwnProperty(propKey)) {
+          continue;
+        }
+        const propValue = props[propKey];
+        if (propValue == null) {
+          continue;
+        }
+        switch (propKey) {
+          case 'src':
+            hasSrc = true;
+            break;
+          case 'srcSet':
+            hasSrcSet = true;
+            break;
+          case 'children':
+          case 'dangerouslySetInnerHTML': {
+            // TODO: Can we make this a DEV warning to avoid this deny list?
+            throw new Error(
+              `${tag} is a void element tag and must neither have \`children\` nor ` +
+                'use `dangerouslySetInnerHTML`.',
+            );
+          }
+          // defaultChecked and defaultValue are ignored by setProp
+          default: {
+            setProp(domElement, tag, propKey, propValue, props, null);
+          }
+        }
+      }
+      if (hasSrcSet) {
+        setProp(domElement, tag, 'srcSet', props.srcSet, props, null);
+      }
+      if (hasSrc) {
+        setProp(domElement, tag, 'src', props.src, props, null);
+      }
+      return;
     }
     case 'input': {
       if (__DEV__) {
@@ -1080,7 +1237,6 @@ export function setInitialProperties(
         name,
         false,
       );
-      track((domElement: any));
       return;
     }
     case 'select': {
@@ -1178,7 +1334,6 @@ export function setInitialProperties(
       // up necessary since we never stop tracking anymore.
       validateTextareaProps(domElement, props);
       initTextarea(domElement, value, defaultValue, children);
-      track((domElement: any));
       return;
     }
     case 'option': {
@@ -1194,7 +1349,7 @@ export function setInitialProperties(
         switch (propKey) {
           case 'selected': {
             // TODO: Remove support for selected on option.
-            (domElement: any).selected =
+            (domElement as any).selected =
               propValue &&
               typeof propValue !== 'function' &&
               typeof propValue !== 'symbol';
@@ -1208,6 +1363,8 @@ export function setInitialProperties(
       return;
     }
     case 'dialog': {
+      listenToNonDelegatedEvent('beforetoggle', domElement);
+      listenToNonDelegatedEvent('toggle', domElement);
       listenToNonDelegatedEvent('cancel', domElement);
       listenToNonDelegatedEvent('close', domElement);
       break;
@@ -1243,7 +1400,6 @@ export function setInitialProperties(
     }
     case 'embed':
     case 'source':
-    case 'img':
     case 'link': {
       // These are void elements that also need delegated events.
       listenToNonDelegatedEvent('error', domElement);
@@ -1323,6 +1479,26 @@ export function setInitialProperties(
   }
 }
 
+export type SingletonType = 'html' | 'head' | 'body';
+
+const emptyProps = {};
+
+export function clearSingletonProperties(
+  domElement: Element,
+  tag: SingletonType,
+  props: Object,
+): void {
+  // This is equivalent to updating to empty props for tags without
+  // tag-specific update logic. Host singletons are limited to html, head, and
+  // body, so they always use this generic path.
+  for (const propKey in props) {
+    const propValue = props[propKey];
+    if (props.hasOwnProperty(propKey) && propValue != null) {
+      setProp(domElement, tag, propKey, null, emptyProps, propValue);
+    }
+  }
+}
+
 export function updateProperties(
   domElement: Element,
   tag: string,
@@ -1385,26 +1561,44 @@ export function updateProperties(
         ) {
           switch (propKey) {
             case 'type': {
+              if (nextProp !== lastProp) {
+                trackHostMutation();
+              }
               type = nextProp;
               break;
             }
             case 'name': {
+              if (nextProp !== lastProp) {
+                trackHostMutation();
+              }
               name = nextProp;
               break;
             }
             case 'checked': {
+              if (nextProp !== lastProp) {
+                trackHostMutation();
+              }
               checked = nextProp;
               break;
             }
             case 'defaultChecked': {
+              if (nextProp !== lastProp) {
+                trackHostMutation();
+              }
               defaultChecked = nextProp;
               break;
             }
             case 'value': {
+              if (nextProp !== lastProp) {
+                trackHostMutation();
+              }
               value = nextProp;
               break;
             }
             case 'defaultValue': {
+              if (nextProp !== lastProp) {
+                trackHostMutation();
+              }
               defaultValue = nextProp;
               break;
             }
@@ -1508,8 +1702,9 @@ export function updateProperties(
             }
             // Fallthrough
             default: {
-              if (!nextProps.hasOwnProperty(propKey))
+              if (!nextProps.hasOwnProperty(propKey)) {
                 setProp(domElement, tag, propKey, null, nextProps, lastProp);
+              }
             }
           }
         }
@@ -1523,15 +1718,24 @@ export function updateProperties(
         ) {
           switch (propKey) {
             case 'value': {
+              if (nextProp !== lastProp) {
+                trackHostMutation();
+              }
               value = nextProp;
               // This is handled by updateSelect below.
               break;
             }
             case 'defaultValue': {
+              if (nextProp !== lastProp) {
+                trackHostMutation();
+              }
               defaultValue = nextProp;
               break;
             }
             case 'multiple': {
+              if (nextProp !== lastProp) {
+                trackHostMutation();
+              }
               multiple = nextProp;
               // TODO: Just move the special case in here from setProp.
             }
@@ -1590,11 +1794,17 @@ export function updateProperties(
         ) {
           switch (propKey) {
             case 'value': {
+              if (nextProp !== lastProp) {
+                trackHostMutation();
+              }
               value = nextProp;
               // This is handled by updateTextarea below.
               break;
             }
             case 'defaultValue': {
+              if (nextProp !== lastProp) {
+                trackHostMutation();
+              }
               defaultValue = nextProp;
               break;
             }
@@ -1639,7 +1849,7 @@ export function updateProperties(
           switch (propKey) {
             case 'selected': {
               // TODO: Remove support for selected on option.
-              (domElement: any).selected = false;
+              (domElement as any).selected = false;
               break;
             }
             default: {
@@ -1658,8 +1868,11 @@ export function updateProperties(
         ) {
           switch (propKey) {
             case 'selected': {
+              if (nextProp !== lastProp) {
+                trackHostMutation();
+              }
               // TODO: Remove support for selected on option.
-              (domElement: any).selected =
+              (domElement as any).selected =
                 nextProp &&
                 typeof nextProp !== 'function' &&
                 typeof nextProp !== 'symbol';
@@ -1833,13 +2046,21 @@ function getStylesObjectFromElement(domElement: Element): {
   [styleName: string]: string,
 } {
   const serverValueInObjectForm: {[prop: string]: string} = {};
-  const style = ((domElement: any): HTMLElement).style;
+  const htmlElement: HTMLElement = domElement as any;
+  const style = htmlElement.style;
   for (let i = 0; i < style.length; i++) {
     const styleName: string = style[i];
     // TODO: We should use the original prop value here if it is equivalent.
     // TODO: We could use the original client capitalization if the equivalent
     // other capitalization exists in the DOM.
-    serverValueInObjectForm[styleName] = style.getPropertyValue(styleName);
+    if (
+      styleName === 'view-transition-name' &&
+      isExpectedViewTransitionName(htmlElement)
+    ) {
+      // This is a view transition name added by the Fizz runtime, not the user's props.
+    } else {
+      serverValueInObjectForm[styleName] = style.getPropertyValue(styleName);
+    }
   }
   return serverValueInObjectForm;
 }
@@ -1859,27 +2080,37 @@ function diffHydratedStyles(
     }
     return;
   }
-  if (canDiffStyleForHydrationWarning) {
-    // First we compare the string form and see if it's equivalent.
-    // This lets us bail out on anything that used to pass in this form.
-    // It also lets us compare anything that's not parsed by this browser.
-    const clientValue = createDangerousStringForStyles(value);
-    const serverValue = domElement.getAttribute('style');
+  // First we compare the string form and see if it's equivalent.
+  // This lets us bail out on anything that used to pass in this form.
+  // It also lets us compare anything that's not parsed by this browser.
+  const clientValue = createDangerousStringForStyles(value);
+  const serverValue = domElement.getAttribute('style');
 
-    if (serverValue === clientValue) {
-      return;
-    }
-    const normalizedClientValue =
-      normalizeMarkupForTextOrAttribute(clientValue);
-    const normalizedServerValue =
-      normalizeMarkupForTextOrAttribute(serverValue);
-    if (normalizedServerValue === normalizedClientValue) {
-      return;
-    }
-
-    // Otherwise, we create the object from the DOM for the diff view.
-    serverDifferences.style = getStylesObjectFromElement(domElement);
+  if (serverValue === clientValue) {
+    return;
   }
+  const normalizedClientValue = normalizeMarkupForTextOrAttribute(clientValue);
+  const normalizedServerValue = normalizeMarkupForTextOrAttribute(serverValue);
+  if (normalizedServerValue === normalizedClientValue) {
+    return;
+  }
+
+  if (
+    // Trailing semi-colon means this was regenerated.
+    normalizedServerValue[normalizedServerValue.length - 1] === ';' &&
+    // TODO: Should we just ignore any style if the style as been manipulated?
+    hasViewTransition(domElement as any)
+  ) {
+    // If this had a view transition we might have applied a view transition
+    // name/class and removed it. If that happens, the style attribute gets
+    // regenerated from the style object. This means we've lost the format
+    // that we sent from the server and is unable to diff it. We just treat
+    // it as passing even if it should be a mismatch in this edge case.
+    return;
+  }
+
+  // Otherwise, we create the object from the DOM for the diff view.
+  serverDifferences.style = getStylesObjectFromElement(domElement);
 }
 
 function hydrateAttribute(
@@ -1914,6 +2145,7 @@ function hydrateAttribute(
           if (__DEV__) {
             checkAttributeStringCoercion(value, propKey);
           }
+          // $FlowFixMe[invalid-compare]
           if (serverValue === '' + value) {
             return;
           }
@@ -1978,6 +2210,7 @@ function hydrateOverloadedBooleanAttribute(
       case 'symbol':
         return;
       default:
+        // $FlowFixMe[invalid-compare]
         if (value === false) {
           return;
         }
@@ -1992,6 +2225,7 @@ function hydrateOverloadedBooleanAttribute(
         case 'symbol':
           break;
         case 'boolean':
+          // $FlowFixMe[invalid-compare]
           if (value === true && serverValue === '') {
             return;
           }
@@ -2000,6 +2234,7 @@ function hydrateOverloadedBooleanAttribute(
           if (__DEV__) {
             checkAttributeStringCoercion(value, propKey);
           }
+          // $FlowFixMe[invalid-compare]
           if (serverValue === '' + value) {
             return;
           }
@@ -2040,7 +2275,7 @@ function hydrateBooleanishAttribute(
           if (__DEV__) {
             checkAttributeStringCoercion(value, attributeName);
           }
-          if (serverValue === '' + (value: any)) {
+          if (serverValue === '' + (value as any)) {
             return;
           }
         }
@@ -2091,6 +2326,7 @@ function hydrateNumericAttribute(
           if (__DEV__) {
             checkAttributeStringCoercion(value, propKey);
           }
+          // $FlowFixMe[invalid-compare]
           if (serverValue === '' + value) {
             return;
           }
@@ -2142,6 +2378,7 @@ function hydratePositiveNumericAttribute(
           if (__DEV__) {
             checkAttributeStringCoercion(value, propKey);
           }
+          // $FlowFixMe[invalid-compare]
           if (serverValue === '' + value) {
             return;
           }
@@ -2193,6 +2430,39 @@ function hydrateSanitizedAttribute(
     }
   }
   warnForPropDifference(propKey, serverValue, value, serverDifferences);
+}
+
+function hydrateSrcObjectAttribute(
+  domElement: Element,
+  value: Blob,
+  extraAttributes: Set<string>,
+  serverDifferences: {[propName: string]: mixed},
+): void {
+  const attributeName = 'src';
+  extraAttributes.delete(attributeName);
+  const serverValue = domElement.getAttribute(attributeName);
+  if (serverValue != null && value != null) {
+    const size = value.size;
+    const type = value.type;
+    if (typeof size === 'number' && typeof type === 'string') {
+      if (serverValue.indexOf('data:' + type + ';base64,') === 0) {
+        // For Blobs we don't bother reading the actual data but just diff by checking if
+        // the byte length size of the Blob maches the length of the data url.
+        const prefixLength = 5 + type.length + 8;
+        let byteLength = ((serverValue.length - prefixLength) / 4) * 3;
+        if (serverValue[serverValue.length - 1] === '=') {
+          byteLength--;
+        }
+        if (serverValue[serverValue.length - 2] === '=') {
+          byteLength--;
+        }
+        if (byteLength === size) {
+          return;
+        }
+      }
+    }
+  }
+  warnForPropDifference('src', serverValue, value, serverDifferences);
 }
 
 function diffHydratedCustomComponent(
@@ -2294,7 +2564,7 @@ function diffHydratedCustomComponent(
         continue;
       default: {
         // This is a DEV-only path
-        const hostContextDev: HostContextDev = (hostContext: any);
+        const hostContextDev: HostContextDev = hostContext as any;
         const hostContextProd = hostContextDev.context;
         if (
           hostContextProd === HostContextNamespaceNone &&
@@ -2417,60 +2687,97 @@ function diffHydratedGenericElement(
         continue;
       case 'multiple': {
         extraAttributes.delete(propKey);
-        const serverValue = (domElement: any).multiple;
+        const serverValue = (domElement as any).multiple;
         warnForPropDifference(propKey, serverValue, value, serverDifferences);
         continue;
       }
       case 'muted': {
         extraAttributes.delete(propKey);
-        const serverValue = (domElement: any).muted;
+        const serverValue = (domElement as any).muted;
         warnForPropDifference(propKey, serverValue, value, serverDifferences);
         continue;
       }
       case 'autoFocus': {
         extraAttributes.delete('autofocus');
-        const serverValue = (domElement: any).autofocus;
+        const serverValue = (domElement as any).autofocus;
         warnForPropDifference(propKey, serverValue, value, serverDifferences);
         continue;
       }
-      case 'src':
-      case 'href':
-        if (enableFilterEmptyStringAttributesDOM) {
-          if (
-            value === '' &&
-            // <a href=""> is fine for "reload" links.
-            !(tag === 'a' && propKey === 'href')
-          ) {
-            if (__DEV__) {
-              if (propKey === 'src') {
-                console.error(
-                  'An empty string ("") was passed to the %s attribute. ' +
-                    'This may cause the browser to download the whole page again over the network. ' +
-                    'To fix this, either do not render the element at all ' +
-                    'or pass null to %s instead of an empty string.',
-                  propKey,
-                  propKey,
-                );
-              } else {
-                console.error(
-                  'An empty string ("") was passed to the %s attribute. ' +
-                    'To fix this, either do not render the element at all ' +
-                    'or pass null to %s instead of an empty string.',
-                  propKey,
-                  propKey,
-                );
-              }
+      case 'data':
+        if (tag !== 'object') {
+          extraAttributes.delete(propKey);
+          const serverValue = (domElement as any).getAttribute('data');
+          warnForPropDifference(propKey, serverValue, value, serverDifferences);
+          continue;
+        }
+      // fallthrough
+      case 'src': {
+        if (enableSrcObject && typeof value === 'object' && value !== null) {
+          // Some tags support object sources like Blob, File, MediaSource and MediaStream.
+          if (tag === 'img' || tag === 'video' || tag === 'audio') {
+            try {
+              // Test if this is a compatible object
+              URL.revokeObjectURL(URL.createObjectURL(value as any));
+              hydrateSrcObjectAttribute(
+                domElement,
+                value,
+                extraAttributes,
+                serverDifferences,
+              );
+              continue;
+            } catch (x) {
+              // If not, just fall through to the normal toString flow.
             }
-            hydrateSanitizedAttribute(
-              domElement,
-              propKey,
-              propKey,
-              null,
-              extraAttributes,
-              serverDifferences,
-            );
-            continue;
+          } else {
+            if (__DEV__) {
+              try {
+                // This should always error.
+                URL.revokeObjectURL(URL.createObjectURL(value as any));
+                if (tag === 'source') {
+                  console.error(
+                    'Passing Blob, MediaSource or MediaStream to <source src> is not supported. ' +
+                      'Pass it directly to <img src>, <video src> or <audio src> instead.',
+                  );
+                } else {
+                  console.error(
+                    'Passing Blob, MediaSource or MediaStream to <%s src> is not supported.',
+                    tag,
+                  );
+                }
+              } catch (x) {}
+            }
           }
+        }
+        // Fallthrough
+      }
+      case 'href':
+        if (
+          value === '' &&
+          // <a href=""> is fine for "reload" links.
+          !(tag === 'a' && propKey === 'href') &&
+          !(tag === 'object' && propKey === 'data')
+        ) {
+          if (__DEV__) {
+            if (propKey === 'src') {
+              console.error(
+                'An empty string ("") was passed to the %s attribute. ' +
+                  'This may cause the browser to download the whole page again over the network. ' +
+                  'To fix this, either do not render the element at all ' +
+                  'or pass null to %s instead of an empty string.',
+                propKey,
+                propKey,
+              );
+            } else {
+              console.error(
+                'An empty string ("") was passed to the %s attribute. ' +
+                  'To fix this, either do not render the element at all ' +
+                  'or pass null to %s instead of an empty string.',
+                propKey,
+                propKey,
+              );
+            }
+          }
+          continue;
         }
         hydrateSanitizedAttribute(
           domElement,
@@ -2574,6 +2881,7 @@ function diffHydratedGenericElement(
       case 'async':
       case 'autoPlay':
       case 'controls':
+      case 'credentialless':
       case 'default':
       case 'defer':
       case 'disabled':
@@ -2790,7 +3098,7 @@ function diffHydratedGenericElement(
         let isMismatchDueToBadCasing = false;
 
         // This is a DEV-only path
-        const hostContextDev: HostContextDev = (hostContext: any);
+        const hostContextDev: HostContextDev = hostContext as any;
         const hostContextProd = hostContextDev.context;
 
         if (
@@ -2889,17 +3197,18 @@ export function hydrateProperties(
       // option and select we don't quite do the same thing and select
       // is not resilient to the DOM state changing so we don't do that here.
       // TODO: Consider not doing this for input and textarea.
-      initInput(
-        domElement,
-        props.value,
-        props.defaultValue,
-        props.checked,
-        props.defaultChecked,
-        props.type,
-        props.name,
-        true,
-      );
-      track((domElement: any));
+      if (!enableHydrationChangeEvent) {
+        initInput(
+          domElement,
+          props.value,
+          props.defaultValue,
+          props.checked,
+          props.defaultChecked,
+          props.type,
+          props.name,
+          true,
+        );
+      }
       break;
     case 'option':
       validateOptionProps(domElement, props);
@@ -2923,8 +3232,14 @@ export function hydrateProperties(
       // TODO: Make sure we check if this is still unmounted or do any clean
       // up necessary since we never stop tracking anymore.
       validateTextareaProps(domElement, props);
-      initTextarea(domElement, props.value, props.defaultValue, props.children);
-      track((domElement: any));
+      if (!enableHydrationChangeEvent) {
+        initTextarea(
+          domElement,
+          props.value,
+          props.defaultValue,
+          props.children,
+        );
+      }
       break;
   }
 
@@ -2953,17 +3268,28 @@ export function hydrateProperties(
     }
   }
 
+  if (props.popover != null) {
+    // We listen to this event in case to ensure emulated bubble
+    // listeners still fire for the toggle event.
+    listenToNonDelegatedEvent('beforetoggle', domElement);
+    listenToNonDelegatedEvent('toggle', domElement);
+  }
+
   if (props.onScroll != null) {
     listenToNonDelegatedEvent('scroll', domElement);
   }
 
   if (props.onScrollEnd != null) {
     listenToNonDelegatedEvent('scrollend', domElement);
+    if (enableScrollEndPolyfill) {
+      // For use by the polyfill.
+      listenToNonDelegatedEvent('scroll', domElement);
+    }
   }
 
   if (props.onClick != null) {
     // TODO: This cast may not be sound for SVG, MathML or custom elements.
-    trapClickOnNonInteractiveElement(((domElement: any): HTMLElement));
+    trapClickOnNonInteractiveElement(domElement as any as HTMLElement);
   }
 
   return true;
@@ -2990,9 +3316,23 @@ export function diffHydratedProperties(
           break;
         case 'selected':
           break;
+        case 'vt-name':
+        case 'vt-update':
+        case 'vt-enter':
+        case 'vt-exit':
+        case 'vt-share':
+        case 'vt-parent-enter':
+        case 'vt-parent-exit':
+          if (enableViewTransition) {
+            // View Transition annotations are expected from the Server Runtime.
+            // However, if they're also specified on the client and don't match
+            // that's an error.
+            break;
+          }
+        // Fallthrough
         default:
           // Intentionally use the original name.
-          // See discussion in https://github.com/facebook/react/pull/10676.
+          // See discussion in https://github.com/react/react/pull/10676.
           extraAttributes.add(attributes[i].name);
       }
     }

@@ -6,15 +6,23 @@
  *
  * @flow
  */
-import {AsyncLocalStorage} from 'async_hooks';
 
-import type {Request} from 'react-server/src/ReactFlightServer';
+import type {Request, RequestContext} from 'react-server/src/ReactFlightServer';
+import type {ReactComponentInfo} from 'shared/ReactTypes';
 
-export * from 'react-server-dom-esm/src/ReactFlightServerConfigESMBundler';
+export * from 'react-server-dom-esm/src/server/ReactFlightServerConfigESMBundler';
 export * from 'react-dom-bindings/src/server/ReactFlightServerConfigDOM';
 
-export const supportsRequestStorage = true;
-export const requestStorage: AsyncLocalStorage<Request | void> =
-  new AsyncLocalStorage();
+export const supportsRequestStorage = false;
+export const requestStorage: AsyncLocalStorage<Request | void> = null as any;
+export const captureRequestContext: (request: Request) => RequestContext =
+  null as any;
+
+export const supportsComponentStorage = false;
+export const componentStorage: AsyncLocalStorage<ReactComponentInfo | void> =
+  null as any;
 
 export * from '../ReactFlightServerConfigDebugNoop';
+
+export * from '../ReactFlightStackConfigV8';
+export * from '../ReactServerConsoleConfigBrowser';

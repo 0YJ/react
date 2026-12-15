@@ -17,6 +17,7 @@ let gen;
 let waitForAll;
 let waitFor;
 let waitForThrow;
+let assertConsoleErrorDev;
 
 describe('ReactNewContext', () => {
   beforeEach(() => {
@@ -28,10 +29,12 @@ describe('ReactNewContext', () => {
     Scheduler = require('scheduler');
     gen = require('random-seed');
 
-    const InternalTestUtils = require('internal-test-utils');
-    waitForAll = InternalTestUtils.waitForAll;
-    waitFor = InternalTestUtils.waitFor;
-    waitForThrow = InternalTestUtils.waitForThrow;
+    ({
+      waitForAll,
+      waitFor,
+      waitForThrow,
+      assertConsoleErrorDev,
+    } = require('internal-test-utils'));
   });
 
   afterEach(() => {
@@ -699,7 +702,7 @@ describe('ReactNewContext', () => {
         );
       });
 
-      // @gate www
+      // @gate enableLegacyHidden
       it("context consumer doesn't bail out inside hidden subtree", async () => {
         const Context = React.createContext('dark');
         const Consumer = getConsumer(Context);
@@ -731,7 +734,7 @@ describe('ReactNewContext', () => {
         );
       });
 
-      // This is a regression case for https://github.com/facebook/react/issues/12389.
+      // This is a regression case for https://github.com/react/react/issues/12389.
       it('does not run into an infinite loop', async () => {
         const Context = React.createContext(null);
         const Consumer = getConsumer(Context);
@@ -769,7 +772,7 @@ describe('ReactNewContext', () => {
         await waitForAll([]);
       });
 
-      // This is a regression case for https://github.com/facebook/react/issues/12686
+      // This is a regression case for https://github.com/react/react/issues/12686
       it('does not skip some siblings', async () => {
         const Context = React.createContext(0);
         const ContextConsumer = getConsumer(Context);
@@ -858,12 +861,10 @@ describe('ReactNewContext', () => {
         <Context.Provider anyPropNameOtherThanValue="value could be anything" />,
       );
 
-      await expect(async () => await waitForAll([])).toErrorDev(
+      await waitForAll([]);
+      assertConsoleErrorDev([
         'The `value` prop is required for the `<Context.Provider>`. Did you misspell it or forget to pass it?',
-        {
-          withoutStack: true,
-        },
-      );
+      ]);
     });
 
     it('warns if multiple renderers concurrently render the same context', async () => {
@@ -1032,6 +1033,11 @@ describe('ReactNewContext', () => {
         </LegacyProvider>,
       );
       await waitForAll(['LegacyProvider', 'App', 'Child']);
+      assertConsoleErrorDev([
+        'LegacyProvider uses the legacy childContextTypes API which will soon be removed. ' +
+          'Use React.createContext() instead. (https://react.dev/link/legacy-context)\n' +
+          '    in LegacyProvider (at **)',
+      ]);
       expect(ReactNoop).toMatchRenderedOutput(<span prop="Child" />);
 
       // Update App with same value (should bail out)
@@ -1120,7 +1126,7 @@ describe('ReactNewContext', () => {
     // However, it doesn't bail out from rendering if the component above it re-rendered anyway.
     // If we bailed out on referential equality, it would be confusing that you
     // can call this.setState(), but an autobound render callback "blocked" the update.
-    // https://github.com/facebook/react/pull/12470#issuecomment-376917711
+    // https://github.com/react/react/pull/12470#issuecomment-376917711
     it('consumer does not bail out if there were no bailouts above it', async () => {
       const Context = React.createContext(0);
       const Consumer = Context.Consumer;
@@ -1257,7 +1263,7 @@ describe('ReactNewContext', () => {
     // However, it doesn't bail out from rendering if the component above it re-rendered anyway.
     // If we bailed out on referential equality, it would be confusing that you
     // can call this.setState(), but an autobound render callback "blocked" the update.
-    // https://github.com/facebook/react/pull/12470#issuecomment-376917711
+    // https://github.com/react/react/pull/12470#issuecomment-376917711
     it('does not bail out if there were no bailouts above it', async () => {
       const Context = React.createContext(0);
 
@@ -1314,9 +1320,16 @@ describe('ReactNewContext', () => {
       }
 
       ReactNoop.render(<Cls />);
-      await expect(async () => await waitForAll([])).toErrorDev([
-        'Context can only be read while React is rendering',
-        'Cannot update during an existing state transition',
+      await waitForAll([]);
+      assertConsoleErrorDev([
+        'Cannot update during an existing state transition (such as within `render`). ' +
+          'Render methods should be a pure function of props and state.\n' +
+          '    in Cls (at **)',
+        'Context can only be read while React is rendering. ' +
+          'In classes, you can read it in the render method or getDerivedStateFromProps. ' +
+          'In function components, you can read it directly in the function body, ' +
+          'but not inside Hooks like useReducer() or useMemo().\n' +
+          '    in Cls (at **)',
       ]);
     });
   });
@@ -1340,24 +1353,25 @@ describe('ReactNewContext', () => {
       );
     });
 
-    // @gate enableRenderableContext || !__DEV__
     it('warns when passed a consumer', async () => {
       const Context = React.createContext(0);
       function Foo() {
         return useContext(Context.Consumer);
       }
       ReactNoop.render(<Foo />);
-      await expect(async () => await waitForAll([])).toErrorDev(
+      await waitForAll([]);
+      assertConsoleErrorDev([
         'Calling useContext(Context.Consumer) is not supported and will cause bugs. ' +
-          'Did you mean to call useContext(Context) instead?',
-      );
+          'Did you mean to call useContext(Context) instead?\n' +
+          '    in Foo (at **)',
+      ]);
     });
 
     // Context consumer bails out on propagating "deep" updates when `value` hasn't changed.
     // However, it doesn't bail out from rendering if the component above it re-rendered anyway.
     // If we bailed out on referential equality, it would be confusing that you
     // can call this.setState(), but an autobound render callback "blocked" the update.
-    // https://github.com/facebook/react/pull/12470#issuecomment-376917711
+    // https://github.com/react/react/pull/12470#issuecomment-376917711
     it('does not bail out if there were no bailouts above it', async () => {
       const Context = React.createContext(0);
 
@@ -1637,7 +1651,6 @@ Context fuzz tester error! Copy and paste the following line into the test suite
     });
   });
 
-  // @gate enableRenderableContext
   it('should treat Context as Context.Provider', async () => {
     const BarContext = React.createContext({value: 'bar-initial'});
     expect(BarContext.Provider).toBe(BarContext);

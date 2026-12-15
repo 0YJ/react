@@ -18,20 +18,21 @@ Element.prototype.setAttribute = function (name, value) {
 
 describe('ReactDOMSelect', () => {
   let React;
-  let ReactDOM;
   let ReactDOMClient;
   let ReactDOMServer;
   let act;
+  let assertConsoleErrorDev;
 
   const noop = function () {};
 
   beforeEach(() => {
     jest.resetModules();
     React = require('react');
-    ReactDOM = require('react-dom');
     ReactDOMClient = require('react-dom/client');
     ReactDOMServer = require('react-dom/server');
     act = require('internal-test-utils').act;
+    assertConsoleErrorDev =
+      require('internal-test-utils').assertConsoleErrorDev;
   });
 
   it('should allow setting `defaultValue`', async () => {
@@ -749,19 +750,19 @@ describe('ReactDOMSelect', () => {
   it('should warn if value is null', async () => {
     const container = document.createElement('div');
     const root = ReactDOMClient.createRoot(container);
-    await expect(async () => {
-      await act(() => {
-        root.render(
-          <select value={null}>
-            <option value="test" />
-          </select>,
-        );
-      });
-    }).toErrorDev(
+    await act(() => {
+      root.render(
+        <select value={null}>
+          <option value="test" />
+        </select>,
+      );
+    });
+    assertConsoleErrorDev([
       '`value` prop on `select` should not be null. ' +
         'Consider using an empty string to clear the component or `undefined` ' +
-        'for uncontrolled components.',
-    );
+        'for uncontrolled components.\n' +
+        '    in select (at **)',
+    ]);
 
     await act(() => {
       root.render(
@@ -784,14 +785,15 @@ describe('ReactDOMSelect', () => {
 
     const container = document.createElement('div');
     const root = ReactDOMClient.createRoot(container);
-    await expect(async () => {
-      await act(() => {
-        root.render(<App />);
-      });
-    }).toErrorDev(
+    await act(() => {
+      root.render(<App />);
+    });
+    assertConsoleErrorDev([
       'Use the `defaultValue` or `value` props on <select> instead of ' +
-        'setting `selected` on <option>.',
-    );
+        'setting `selected` on <option>.\n' +
+        '    in option (at **)\n' +
+        '    in App (at **)',
+    ]);
 
     await act(() => {
       root.render(<App />);
@@ -801,20 +803,20 @@ describe('ReactDOMSelect', () => {
   it('should warn if value is null and multiple is true', async () => {
     const container = document.createElement('div');
     const root = ReactDOMClient.createRoot(container);
-    await expect(async () => {
-      await act(() => {
-        root.render(
-          <select value={null} multiple={true}>
-            <option value="test" />
-          </select>,
-        );
-      });
-    }).toErrorDev(
+    await act(() => {
+      root.render(
+        <select value={null} multiple={true}>
+          <option value="test" />
+        </select>,
+      );
+    });
+    assertConsoleErrorDev([
       '`value` prop on `select` should not be null. ' +
         'Consider using an empty array when `multiple` is ' +
         'set to `true` to clear the component or `undefined` ' +
-        'for uncontrolled components.',
-    );
+        'for uncontrolled components.\n' +
+        '    in select (at **)',
+    ]);
 
     await act(() => {
       root.render(
@@ -860,23 +862,23 @@ describe('ReactDOMSelect', () => {
   it('should warn if value and defaultValue props are specified', async () => {
     const container = document.createElement('div');
     const root = ReactDOMClient.createRoot(container);
-    await expect(async () => {
-      await act(() => {
-        root.render(
-          <select value="giraffe" defaultValue="giraffe" readOnly={true}>
-            <option value="monkey">A monkey!</option>
-            <option value="giraffe">A giraffe!</option>
-            <option value="gorilla">A gorilla!</option>
-          </select>,
-        );
-      });
-    }).toErrorDev(
+    await act(() => {
+      root.render(
+        <select value="giraffe" defaultValue="giraffe" readOnly={true}>
+          <option value="monkey">A monkey!</option>
+          <option value="giraffe">A giraffe!</option>
+          <option value="gorilla">A gorilla!</option>
+        </select>,
+      );
+    });
+    assertConsoleErrorDev([
       'Select elements must be either controlled or uncontrolled ' +
         '(specify either the value prop, or the defaultValue prop, but not ' +
         'both). Decide between using a controlled or uncontrolled select ' +
         'element and remove one of these props. More info: ' +
-        'https://react.dev/link/controlled-components',
-    );
+        'https://react.dev/link/controlled-components\n' +
+        '    in select (at **)',
+    ]);
 
     await act(() => {
       root.render(
@@ -911,9 +913,7 @@ describe('ReactDOMSelect', () => {
     const container = document.createElement('div');
     const root = ReactDOMClient.createRoot(container);
     async function changeView() {
-      await act(() => {
-        root.unmount();
-      });
+      root.unmount();
     }
 
     const stub = (
@@ -965,8 +965,7 @@ describe('ReactDOMSelect', () => {
     expect(node.options[2].selected).toBe(false); // c
   });
 
-  // @gate !disableLegacyMode
-  it('should allow controlling `value` in a nested legacy render', async () => {
+  it('should allow controlling `value` in a nested root', async () => {
     let selectNode;
 
     class Parent extends React.Component {
@@ -975,6 +974,7 @@ describe('ReactDOMSelect', () => {
       };
 
       componentDidMount() {
+        this._nestedRoot = ReactDOMClient.createRoot(this._nestingContainer);
         this._renderNested();
       }
 
@@ -987,7 +987,7 @@ describe('ReactDOMSelect', () => {
       }
 
       _renderNested() {
-        ReactDOM.render(
+        this._nestedRoot.render(
           <select
             onChange={this._handleChange.bind(this)}
             ref={n => (selectNode = n)}
@@ -996,7 +996,6 @@ describe('ReactDOMSelect', () => {
             <option value="giraffe">A giraffe!</option>
             <option value="gorilla">A gorilla!</option>
           </select>,
-          this._nestingContainer,
         );
       }
 
@@ -1009,21 +1008,32 @@ describe('ReactDOMSelect', () => {
 
     document.body.appendChild(container);
 
-    ReactDOM.render(<Parent />, container);
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => {
+      root.render(<Parent />);
+    });
 
     expect(selectNode.value).toBe('giraffe');
 
     selectNode.value = 'gorilla';
 
+    // Check the value right after each event, not only once act has flushed:
+    // the nested update must commit before the controlled value is restored.
     let nativeEvent = document.createEvent('Event');
     nativeEvent.initEvent('input', true, true);
-    selectNode.dispatchEvent(nativeEvent);
+    await act(() => {
+      selectNode.dispatchEvent(nativeEvent);
+      expect(selectNode.value).toEqual('gorilla');
+    });
 
     expect(selectNode.value).toEqual('gorilla');
 
     nativeEvent = document.createEvent('Event');
     nativeEvent.initEvent('change', true, true);
-    selectNode.dispatchEvent(nativeEvent);
+    await act(() => {
+      selectNode.dispatchEvent(nativeEvent);
+      expect(selectNode.value).toEqual('gorilla');
+    });
 
     expect(selectNode.value).toEqual('gorilla');
 
@@ -1056,17 +1066,21 @@ describe('ReactDOMSelect', () => {
     it('treats initial Symbol value as missing', async () => {
       const container = document.createElement('div');
       const root = ReactDOMClient.createRoot(container);
-      await expect(async () => {
-        await act(() => {
-          root.render(
-            <select onChange={noop} value={Symbol('foobar')}>
-              <option value={Symbol('foobar')}>A Symbol!</option>
-              <option value="monkey">A monkey!</option>
-              <option value="giraffe">A giraffe!</option>
-            </select>,
-          );
-        });
-      }).toErrorDev('Invalid value for prop `value`');
+      await act(() => {
+        root.render(
+          <select onChange={noop} value={Symbol('foobar')}>
+            <option value={Symbol('foobar')}>A Symbol!</option>
+            <option value="monkey">A monkey!</option>
+            <option value="giraffe">A giraffe!</option>
+          </select>,
+        );
+      });
+      assertConsoleErrorDev([
+        'Invalid value for prop `value` on <option> tag. ' +
+          'Either remove it from the element, or pass a string or number value to keep it in the DOM. ' +
+          'For details, see https://react.dev/link/attribute-behavior \n' +
+          '    in option (at **)',
+      ]);
 
       const node = container.firstChild;
       expect(node.value).toBe('A Symbol!');
@@ -1075,17 +1089,21 @@ describe('ReactDOMSelect', () => {
     it('treats updated Symbol value as missing', async () => {
       const container = document.createElement('div');
       const root = ReactDOMClient.createRoot(container);
-      await expect(async () => {
-        await act(() => {
-          root.render(
-            <select onChange={noop} value="monkey">
-              <option value={Symbol('foobar')}>A Symbol!</option>
-              <option value="monkey">A monkey!</option>
-              <option value="giraffe">A giraffe!</option>
-            </select>,
-          );
-        });
-      }).toErrorDev('Invalid value for prop `value`');
+      await act(() => {
+        root.render(
+          <select onChange={noop} value="monkey">
+            <option value={Symbol('foobar')}>A Symbol!</option>
+            <option value="monkey">A monkey!</option>
+            <option value="giraffe">A giraffe!</option>
+          </select>,
+        );
+      });
+      assertConsoleErrorDev([
+        'Invalid value for prop `value` on <option> tag. ' +
+          'Either remove it from the element, or pass a string or number value to keep it in the DOM. ' +
+          'For details, see https://react.dev/link/attribute-behavior \n' +
+          '    in option (at **)',
+      ]);
 
       let node = container.firstChild;
       expect(node.value).toBe('monkey');
@@ -1108,17 +1126,21 @@ describe('ReactDOMSelect', () => {
     it('treats initial Symbol defaultValue as an empty string', async () => {
       const container = document.createElement('div');
       const root = ReactDOMClient.createRoot(container);
-      await expect(async () => {
-        await act(() => {
-          root.render(
-            <select defaultValue={Symbol('foobar')}>
-              <option value={Symbol('foobar')}>A Symbol!</option>
-              <option value="monkey">A monkey!</option>
-              <option value="giraffe">A giraffe!</option>
-            </select>,
-          );
-        });
-      }).toErrorDev('Invalid value for prop `value`');
+      await act(() => {
+        root.render(
+          <select defaultValue={Symbol('foobar')}>
+            <option value={Symbol('foobar')}>A Symbol!</option>
+            <option value="monkey">A monkey!</option>
+            <option value="giraffe">A giraffe!</option>
+          </select>,
+        );
+      });
+      assertConsoleErrorDev([
+        'Invalid value for prop `value` on <option> tag. ' +
+          'Either remove it from the element, or pass a string or number value to keep it in the DOM. ' +
+          'For details, see https://react.dev/link/attribute-behavior \n' +
+          '    in option (at **)',
+      ]);
 
       const node = container.firstChild;
       expect(node.value).toBe('A Symbol!');
@@ -1127,17 +1149,21 @@ describe('ReactDOMSelect', () => {
     it('treats updated Symbol defaultValue as an empty string', async () => {
       let container = document.createElement('div');
       let root = ReactDOMClient.createRoot(container);
-      await expect(async () => {
-        await act(() => {
-          root.render(
-            <select defaultValue="monkey">
-              <option value={Symbol('foobar')}>A Symbol!</option>
-              <option value="monkey">A monkey!</option>
-              <option value="giraffe">A giraffe!</option>
-            </select>,
-          );
-        });
-      }).toErrorDev('Invalid value for prop `value`');
+      await act(() => {
+        root.render(
+          <select defaultValue="monkey">
+            <option value={Symbol('foobar')}>A Symbol!</option>
+            <option value="monkey">A monkey!</option>
+            <option value="giraffe">A giraffe!</option>
+          </select>,
+        );
+      });
+      assertConsoleErrorDev([
+        'Invalid value for prop `value` on <option> tag. ' +
+          'Either remove it from the element, or pass a string or number value to keep it in the DOM. ' +
+          'For details, see https://react.dev/link/attribute-behavior \n' +
+          '    in option (at **)',
+      ]);
 
       let node = container.firstChild;
       expect(node.value).toBe('monkey');
@@ -1163,17 +1189,21 @@ describe('ReactDOMSelect', () => {
     it('treats initial function value as missing', async () => {
       const container = document.createElement('div');
       const root = ReactDOMClient.createRoot(container);
-      await expect(async () => {
-        await act(() => {
-          root.render(
-            <select onChange={noop} value={() => {}}>
-              <option value={() => {}}>A function!</option>
-              <option value="monkey">A monkey!</option>
-              <option value="giraffe">A giraffe!</option>
-            </select>,
-          );
-        });
-      }).toErrorDev('Invalid value for prop `value`');
+      await act(() => {
+        root.render(
+          <select onChange={noop} value={() => {}}>
+            <option value={() => {}}>A function!</option>
+            <option value="monkey">A monkey!</option>
+            <option value="giraffe">A giraffe!</option>
+          </select>,
+        );
+      });
+      assertConsoleErrorDev([
+        'Invalid value for prop `value` on <option> tag. ' +
+          'Either remove it from the element, or pass a string or number value to keep it in the DOM. ' +
+          'For details, see https://react.dev/link/attribute-behavior \n' +
+          '    in option (at **)',
+      ]);
 
       const node = container.firstChild;
       expect(node.value).toBe('A function!');
@@ -1182,17 +1212,21 @@ describe('ReactDOMSelect', () => {
     it('treats initial function defaultValue as an empty string', async () => {
       const container = document.createElement('div');
       const root = ReactDOMClient.createRoot(container);
-      await expect(async () => {
-        await act(() => {
-          root.render(
-            <select defaultValue={() => {}}>
-              <option value={() => {}}>A function!</option>
-              <option value="monkey">A monkey!</option>
-              <option value="giraffe">A giraffe!</option>
-            </select>,
-          );
-        });
-      }).toErrorDev('Invalid value for prop `value`');
+      await act(() => {
+        root.render(
+          <select defaultValue={() => {}}>
+            <option value={() => {}}>A function!</option>
+            <option value="monkey">A monkey!</option>
+            <option value="giraffe">A giraffe!</option>
+          </select>,
+        );
+      });
+      assertConsoleErrorDev([
+        'Invalid value for prop `value` on <option> tag. ' +
+          'Either remove it from the element, or pass a string or number value to keep it in the DOM. ' +
+          'For details, see https://react.dev/link/attribute-behavior \n' +
+          '    in option (at **)',
+      ]);
 
       const node = container.firstChild;
       expect(node.value).toBe('A function!');
@@ -1201,17 +1235,21 @@ describe('ReactDOMSelect', () => {
     it('treats updated function value as an empty string', async () => {
       const container = document.createElement('div');
       const root = ReactDOMClient.createRoot(container);
-      await expect(async () => {
-        await act(() => {
-          root.render(
-            <select onChange={noop} value="monkey">
-              <option value={() => {}}>A function!</option>
-              <option value="monkey">A monkey!</option>
-              <option value="giraffe">A giraffe!</option>
-            </select>,
-          );
-        });
-      }).toErrorDev('Invalid value for prop `value`');
+      await act(() => {
+        root.render(
+          <select onChange={noop} value="monkey">
+            <option value={() => {}}>A function!</option>
+            <option value="monkey">A monkey!</option>
+            <option value="giraffe">A giraffe!</option>
+          </select>,
+        );
+      });
+      assertConsoleErrorDev([
+        'Invalid value for prop `value` on <option> tag. ' +
+          'Either remove it from the element, or pass a string or number value to keep it in the DOM. ' +
+          'For details, see https://react.dev/link/attribute-behavior \n' +
+          '    in option (at **)',
+      ]);
 
       let node = container.firstChild;
       expect(node.value).toBe('monkey');
@@ -1233,17 +1271,21 @@ describe('ReactDOMSelect', () => {
     it('treats updated function defaultValue as an empty string', async () => {
       let container = document.createElement('div');
       let root = ReactDOMClient.createRoot(container);
-      await expect(async () => {
-        await act(() => {
-          root.render(
-            <select defaultValue="monkey">
-              <option value={() => {}}>A function!</option>
-              <option value="monkey">A monkey!</option>
-              <option value="giraffe">A giraffe!</option>
-            </select>,
-          );
-        });
-      }).toErrorDev('Invalid value for prop `value`');
+      await act(() => {
+        root.render(
+          <select defaultValue="monkey">
+            <option value={() => {}}>A function!</option>
+            <option value="monkey">A monkey!</option>
+            <option value="giraffe">A giraffe!</option>
+          </select>,
+        );
+      });
+      assertConsoleErrorDev([
+        'Invalid value for prop `value` on <option> tag. ' +
+          'Either remove it from the element, or pass a string or number value to keep it in the DOM. ' +
+          'For details, see https://react.dev/link/attribute-behavior \n' +
+          '    in option (at **)',
+      ]);
 
       let node = container.firstChild;
       expect(node.value).toBe('monkey');
@@ -1281,50 +1323,52 @@ describe('ReactDOMSelect', () => {
     it('throws when given a Temporal.PlainDate-like value (select)', async () => {
       const container = document.createElement('div');
       const root = ReactDOMClient.createRoot(container);
-      await expect(async () => {
-        await expect(
-          act(() => {
-            root.render(
-              <select onChange={noop} value={new TemporalLike()}>
-                <option value="2020-01-01">like a Temporal.PlainDate</option>
-                <option value="monkey">A monkey!</option>
-                <option value="giraffe">A giraffe!</option>
-              </select>,
-            );
-          }),
-        ).rejects.toThrowError(new TypeError('prod message'));
-      }).toErrorDev([
+      await expect(
+        act(() => {
+          root.render(
+            <select onChange={noop} value={new TemporalLike()}>
+              <option value="2020-01-01">like a Temporal.PlainDate</option>
+              <option value="monkey">A monkey!</option>
+              <option value="giraffe">A giraffe!</option>
+            </select>,
+          );
+        }),
+      ).rejects.toThrow(new TypeError('prod message'));
+      assertConsoleErrorDev([
         'Form field values (value, checked, defaultValue, or defaultChecked props)' +
           ' must be strings, not TemporalLike. ' +
-          'This value must be coerced to a string before using it here.',
+          'This value must be coerced to a string before using it here.\n' +
+          '    in select (at **)',
         'Form field values (value, checked, defaultValue, or defaultChecked props)' +
           ' must be strings, not TemporalLike. ' +
-          'This value must be coerced to a string before using it here.',
+          'This value must be coerced to a string before using it here.\n' +
+          '    in select (at **)',
       ]);
     });
 
     it('throws when given a Temporal.PlainDate-like value (option)', async () => {
       const container = document.createElement('div');
       const root = ReactDOMClient.createRoot(container);
-      await expect(async () => {
-        await expect(
-          act(() => {
-            root.render(
-              <select onChange={noop} value="2020-01-01">
-                <option value={new TemporalLike()}>
-                  like a Temporal.PlainDate
-                </option>
-                <option value="monkey">A monkey!</option>
-                <option value="giraffe">A giraffe!</option>
-              </select>,
-            );
-          }),
-        ).rejects.toThrowError(new TypeError('prod message'));
-      }).toErrorDev([
+      await expect(
+        act(() => {
+          root.render(
+            <select onChange={noop} value="2020-01-01">
+              <option value={new TemporalLike()}>
+                like a Temporal.PlainDate
+              </option>
+              <option value="monkey">A monkey!</option>
+              <option value="giraffe">A giraffe!</option>
+            </select>,
+          );
+        }),
+      ).rejects.toThrow(new TypeError('prod message'));
+      assertConsoleErrorDev([
         'The provided `value` attribute is an unsupported type TemporalLike.' +
-          ' This value must be coerced to a string before using it here.',
+          ' This value must be coerced to a string before using it here.\n' +
+          '    in option (at **)',
         'The provided `value` attribute is an unsupported type TemporalLike.' +
-          ' This value must be coerced to a string before using it here.',
+          ' This value must be coerced to a string before using it here.\n' +
+          '    in option (at **)',
       ]);
     });
 
@@ -1332,25 +1376,26 @@ describe('ReactDOMSelect', () => {
       const container = document.createElement('div');
       const root = ReactDOMClient.createRoot(container);
 
-      await expect(async () => {
-        await expect(
-          act(() => {
-            root.render(
-              <select onChange={noop} value={new TemporalLike()}>
-                <option value={new TemporalLike()}>
-                  like a Temporal.PlainDate
-                </option>
-                <option value="monkey">A monkey!</option>
-                <option value="giraffe">A giraffe!</option>
-              </select>,
-            );
-          }),
-        ).rejects.toThrowError(new TypeError('prod message'));
-      }).toErrorDev([
+      await expect(
+        act(() => {
+          root.render(
+            <select onChange={noop} value={new TemporalLike()}>
+              <option value={new TemporalLike()}>
+                like a Temporal.PlainDate
+              </option>
+              <option value="monkey">A monkey!</option>
+              <option value="giraffe">A giraffe!</option>
+            </select>,
+          );
+        }),
+      ).rejects.toThrow(new TypeError('prod message'));
+      assertConsoleErrorDev([
         'The provided `value` attribute is an unsupported type TemporalLike.' +
-          ' This value must be coerced to a string before using it here.',
+          ' This value must be coerced to a string before using it here.\n' +
+          '    in option (at **)',
         'The provided `value` attribute is an unsupported type TemporalLike.' +
-          ' This value must be coerced to a string before using it here.',
+          ' This value must be coerced to a string before using it here.\n' +
+          '    in option (at **)',
       ]);
     });
 
@@ -1368,23 +1413,23 @@ describe('ReactDOMSelect', () => {
         );
       });
 
-      await expect(async () => {
-        await expect(
-          act(() => {
-            root.render(
-              <select onChange={noop} value={new TemporalLike()}>
-                <option value="2020-01-01">like a Temporal.PlainDate</option>
-                <option value="monkey">A monkey!</option>
-                <option value="giraffe">A giraffe!</option>
-              </select>,
-            );
-          }),
-        ).rejects.toThrowError(new TypeError('prod message'));
-      }).toErrorDev(
+      await expect(
+        act(() => {
+          root.render(
+            <select onChange={noop} value={new TemporalLike()}>
+              <option value="2020-01-01">like a Temporal.PlainDate</option>
+              <option value="monkey">A monkey!</option>
+              <option value="giraffe">A giraffe!</option>
+            </select>,
+          );
+        }),
+      ).rejects.toThrow(new TypeError('prod message'));
+      assertConsoleErrorDev([
         'Form field values (value, checked, defaultValue, or defaultChecked props)' +
           ' must be strings, not TemporalLike. ' +
-          'This value must be coerced to a string before using it here.',
-      );
+          'This value must be coerced to a string before using it here.\n' +
+          '    in select (at **)',
+      ]);
     });
 
     it('throws with updated Temporal.PlainDate-like value (option)', async () => {
@@ -1401,24 +1446,24 @@ describe('ReactDOMSelect', () => {
         );
       });
 
-      await expect(async () => {
-        await expect(
-          act(() => {
-            root.render(
-              <select onChange={noop} value="2020-01-01">
-                <option value={new TemporalLike()}>
-                  like a Temporal.PlainDate
-                </option>
-                <option value="monkey">A monkey!</option>
-                <option value="giraffe">A giraffe!</option>
-              </select>,
-            );
-          }),
-        ).rejects.toThrowError(new TypeError('prod message'));
-      }).toErrorDev(
+      await expect(
+        act(() => {
+          root.render(
+            <select onChange={noop} value="2020-01-01">
+              <option value={new TemporalLike()}>
+                like a Temporal.PlainDate
+              </option>
+              <option value="monkey">A monkey!</option>
+              <option value="giraffe">A giraffe!</option>
+            </select>,
+          );
+        }),
+      ).rejects.toThrow(new TypeError('prod message'));
+      assertConsoleErrorDev([
         'The provided `value` attribute is an unsupported type TemporalLike.' +
-          ' This value must be coerced to a string before using it here.',
-      );
+          ' This value must be coerced to a string before using it here.\n' +
+          '    in option (at **)',
+      ]);
     });
 
     it('throws with updated Temporal.PlainDate-like value (both)', async () => {
@@ -1435,57 +1480,58 @@ describe('ReactDOMSelect', () => {
         );
       });
 
-      await expect(async () => {
-        await expect(
-          act(() => {
-            root.render(
-              <select onChange={noop} value={new TemporalLike()}>
-                <option value={new TemporalLike()}>
-                  like a Temporal.PlainDate
-                </option>
-                <option value="monkey">A monkey!</option>
-                <option value="giraffe">A giraffe!</option>
-              </select>,
-            );
-          }),
-        ).rejects.toThrowError(
-          // eslint-disable-next-line no-undef
-          new AggregateError([
-            new TypeError('prod message'),
-            new TypeError('prod message'),
-          ]),
-        );
-      }).toErrorDev([
+      await expect(
+        act(() => {
+          root.render(
+            <select onChange={noop} value={new TemporalLike()}>
+              <option value={new TemporalLike()}>
+                like a Temporal.PlainDate
+              </option>
+              <option value="monkey">A monkey!</option>
+              <option value="giraffe">A giraffe!</option>
+            </select>,
+          );
+        }),
+      ).rejects.toThrow(
+        new AggregateError([
+          new TypeError('prod message'),
+          new TypeError('prod message'),
+        ]),
+      );
+      assertConsoleErrorDev([
         'The provided `value` attribute is an unsupported type TemporalLike.' +
-          ' This value must be coerced to a string before using it here.',
+          ' This value must be coerced to a string before using it here.\n' +
+          '    in option (at **)',
         'Form field values (value, checked, defaultValue, or defaultChecked props)' +
           ' must be strings, not TemporalLike. ' +
-          'This value must be coerced to a string before using it here.',
+          'This value must be coerced to a string before using it here.\n' +
+          '    in select (at **)',
       ]);
     });
 
     it('throws when given a Temporal.PlainDate-like defaultValue (select)', async () => {
       const container = document.createElement('div');
       const root = ReactDOMClient.createRoot(container);
-      await expect(async () => {
-        await expect(
-          act(() => {
-            root.render(
-              <select onChange={noop} defaultValue={new TemporalLike()}>
-                <option value="2020-01-01">like a Temporal.PlainDate</option>
-                <option value="monkey">A monkey!</option>
-                <option value="giraffe">A giraffe!</option>
-              </select>,
-            );
-          }),
-        ).rejects.toThrowError(new TypeError('prod message'));
-      }).toErrorDev([
+      await expect(
+        act(() => {
+          root.render(
+            <select onChange={noop} defaultValue={new TemporalLike()}>
+              <option value="2020-01-01">like a Temporal.PlainDate</option>
+              <option value="monkey">A monkey!</option>
+              <option value="giraffe">A giraffe!</option>
+            </select>,
+          );
+        }),
+      ).rejects.toThrow(new TypeError('prod message'));
+      assertConsoleErrorDev([
         'Form field values (value, checked, defaultValue, or defaultChecked props)' +
           ' must be strings, not TemporalLike. ' +
-          'This value must be coerced to a string before using it here.',
+          'This value must be coerced to a string before using it here.\n' +
+          '    in select (at **)',
         'Form field values (value, checked, defaultValue, or defaultChecked props)' +
           ' must be strings, not TemporalLike. ' +
-          'This value must be coerced to a string before using it here.',
+          'This value must be coerced to a string before using it here.\n' +
+          '    in select (at **)',
       ]);
     });
 
@@ -1493,50 +1539,52 @@ describe('ReactDOMSelect', () => {
       const container = document.createElement('div');
       const root = ReactDOMClient.createRoot(container);
 
-      await expect(async () => {
-        await expect(
-          act(() => {
-            root.render(
-              <select onChange={noop} defaultValue="2020-01-01">
-                <option value={new TemporalLike()}>
-                  like a Temporal.PlainDate
-                </option>
-                <option value="monkey">A monkey!</option>
-                <option value="giraffe">A giraffe!</option>
-              </select>,
-            );
-          }),
-        ).rejects.toThrowError(new TypeError('prod message'));
-      }).toErrorDev([
+      await expect(
+        act(() => {
+          root.render(
+            <select onChange={noop} defaultValue="2020-01-01">
+              <option value={new TemporalLike()}>
+                like a Temporal.PlainDate
+              </option>
+              <option value="monkey">A monkey!</option>
+              <option value="giraffe">A giraffe!</option>
+            </select>,
+          );
+        }),
+      ).rejects.toThrow(new TypeError('prod message'));
+      assertConsoleErrorDev([
         'The provided `value` attribute is an unsupported type TemporalLike.' +
-          ' This value must be coerced to a string before using it here.',
+          ' This value must be coerced to a string before using it here.\n' +
+          '    in option (at **)',
         'The provided `value` attribute is an unsupported type TemporalLike.' +
-          ' This value must be coerced to a string before using it here.',
+          ' This value must be coerced to a string before using it here.\n' +
+          '    in option (at **)',
       ]);
     });
 
-    it('throws when given a Temporal.PlainDate-like value (both)', async () => {
+    it('throws when given a Temporal.PlainDate-like defaultValue (both)', async () => {
       const container = document.createElement('div');
       const root = ReactDOMClient.createRoot(container);
-      await expect(async () => {
-        await expect(
-          act(() => {
-            root.render(
-              <select onChange={noop} defaultValue={new TemporalLike()}>
-                <option value={new TemporalLike()}>
-                  like a Temporal.PlainDate
-                </option>
-                <option value="monkey">A monkey!</option>
-                <option value="giraffe">A giraffe!</option>
-              </select>,
-            );
-          }),
-        ).rejects.toThrowError(new TypeError('prod message'));
-      }).toErrorDev([
+      await expect(
+        act(() => {
+          root.render(
+            <select onChange={noop} defaultValue={new TemporalLike()}>
+              <option value={new TemporalLike()}>
+                like a Temporal.PlainDate
+              </option>
+              <option value="monkey">A monkey!</option>
+              <option value="giraffe">A giraffe!</option>
+            </select>,
+          );
+        }),
+      ).rejects.toThrow(new TypeError('prod message'));
+      assertConsoleErrorDev([
         'The provided `value` attribute is an unsupported type TemporalLike.' +
-          ' This value must be coerced to a string before using it here.',
+          ' This value must be coerced to a string before using it here.\n' +
+          '    in option (at **)',
         'The provided `value` attribute is an unsupported type TemporalLike.' +
-          ' This value must be coerced to a string before using it here.',
+          ' This value must be coerced to a string before using it here.\n' +
+          '    in option (at **)',
       ]);
     });
 
@@ -1555,25 +1603,26 @@ describe('ReactDOMSelect', () => {
 
       container = document.createElement('div');
       root = ReactDOMClient.createRoot(container);
-      await expect(async () => {
-        await expect(
-          act(() => {
-            root.render(
-              <select onChange={noop} defaultValue={new TemporalLike()}>
-                <option value="2020-01-01">like a Temporal.PlainDate</option>
-                <option value="monkey">A monkey!</option>
-                <option value="giraffe">A giraffe!</option>
-              </select>,
-            );
-          }),
-        ).rejects.toThrowError(new TypeError('prod message'));
-      }).toErrorDev([
+      await expect(
+        act(() => {
+          root.render(
+            <select onChange={noop} defaultValue={new TemporalLike()}>
+              <option value="2020-01-01">like a Temporal.PlainDate</option>
+              <option value="monkey">A monkey!</option>
+              <option value="giraffe">A giraffe!</option>
+            </select>,
+          );
+        }),
+      ).rejects.toThrow(new TypeError('prod message'));
+      assertConsoleErrorDev([
         'Form field values (value, checked, defaultValue, or defaultChecked props)' +
           ' must be strings, not TemporalLike. ' +
-          'This value must be coerced to a string before using it here.',
+          'This value must be coerced to a string before using it here.\n' +
+          '    in select (at **)',
         'Form field values (value, checked, defaultValue, or defaultChecked props)' +
           ' must be strings, not TemporalLike. ' +
-          'This value must be coerced to a string before using it here.',
+          'This value must be coerced to a string before using it here.\n' +
+          '    in select (at **)',
       ]);
     });
 
@@ -1593,25 +1642,26 @@ describe('ReactDOMSelect', () => {
 
       container = document.createElement('div');
       root = ReactDOMClient.createRoot(container);
-      await expect(async () => {
-        await expect(
-          act(() => {
-            root.render(
-              <select onChange={noop} value={new TemporalLike()}>
-                <option value={new TemporalLike()}>
-                  like a Temporal.PlainDate
-                </option>
-                <option value="monkey">A monkey!</option>
-                <option value="giraffe">A giraffe!</option>
-              </select>,
-            );
-          }),
-        ).rejects.toThrowError(new TypeError('prod message'));
-      }).toErrorDev([
+      await expect(
+        act(() => {
+          root.render(
+            <select onChange={noop} value={new TemporalLike()}>
+              <option value={new TemporalLike()}>
+                like a Temporal.PlainDate
+              </option>
+              <option value="monkey">A monkey!</option>
+              <option value="giraffe">A giraffe!</option>
+            </select>,
+          );
+        }),
+      ).rejects.toThrow(new TypeError('prod message'));
+      assertConsoleErrorDev([
         'The provided `value` attribute is an unsupported type TemporalLike.' +
-          ' This value must be coerced to a string before using it here.',
+          ' This value must be coerced to a string before using it here.\n' +
+          '    in option (at **)',
         'The provided `value` attribute is an unsupported type TemporalLike.' +
-          ' This value must be coerced to a string before using it here.',
+          ' This value must be coerced to a string before using it here.\n' +
+          '    in option (at **)',
       ]);
     });
 
@@ -1683,85 +1733,84 @@ describe('ReactDOMSelect', () => {
     it('should warn about missing onChange if value is false', async () => {
       const container = document.createElement('div');
       const root = ReactDOMClient.createRoot(container);
-      await expect(async () => {
-        await act(() => {
-          root.render(
-            <select value={false}>
-              <option value="monkey">A monkey!</option>
-              <option value="giraffe">A giraffe!</option>
-              <option value="gorilla">A gorilla!</option>
-            </select>,
-          );
-        });
-      }).toErrorDev(
-        'Warning: You provided a `value` prop to a form ' +
+      await act(() => {
+        root.render(
+          <select value={false}>
+            <option value="monkey">A monkey!</option>
+            <option value="giraffe">A giraffe!</option>
+            <option value="gorilla">A gorilla!</option>
+          </select>,
+        );
+      });
+      assertConsoleErrorDev([
+        'You provided a `value` prop to a form ' +
           'field without an `onChange` handler. This will render a read-only ' +
           'field. If the field should be mutable use `defaultValue`. ' +
-          'Otherwise, set `onChange`.',
-      );
+          'Otherwise, set `onChange`.\n    in select (at **)',
+      ]);
     });
 
     it('should warn about missing onChange if value is 0', async () => {
       const container = document.createElement('div');
       const root = ReactDOMClient.createRoot(container);
-      await expect(async () => {
-        await act(() => {
-          root.render(
-            <select value={0}>
-              <option value="monkey">A monkey!</option>
-              <option value="giraffe">A giraffe!</option>
-              <option value="gorilla">A gorilla!</option>
-            </select>,
-          );
-        });
-      }).toErrorDev(
-        'Warning: You provided a `value` prop to a form ' +
+      await act(() => {
+        root.render(
+          <select value={0}>
+            <option value="monkey">A monkey!</option>
+            <option value="giraffe">A giraffe!</option>
+            <option value="gorilla">A gorilla!</option>
+          </select>,
+        );
+      });
+      assertConsoleErrorDev([
+        'You provided a `value` prop to a form ' +
           'field without an `onChange` handler. This will render a read-only ' +
           'field. If the field should be mutable use `defaultValue`. ' +
-          'Otherwise, set `onChange`.',
-      );
+          'Otherwise, set `onChange`.\n' +
+          '    in select (at **)',
+      ]);
     });
 
     it('should warn about missing onChange if value is "0"', async () => {
       const container = document.createElement('div');
       const root = ReactDOMClient.createRoot(container);
-      await expect(async () => {
-        await act(() => {
-          root.render(
-            <select value="0">
-              <option value="monkey">A monkey!</option>
-              <option value="giraffe">A giraffe!</option>
-              <option value="gorilla">A gorilla!</option>
-            </select>,
-          );
-        });
-      }).toErrorDev(
-        'Warning: You provided a `value` prop to a form ' +
+      await act(() => {
+        root.render(
+          <select value="0">
+            <option value="monkey">A monkey!</option>
+            <option value="giraffe">A giraffe!</option>
+            <option value="gorilla">A gorilla!</option>
+          </select>,
+        );
+      });
+      assertConsoleErrorDev([
+        'You provided a `value` prop to a form ' +
           'field without an `onChange` handler. This will render a read-only ' +
           'field. If the field should be mutable use `defaultValue`. ' +
-          'Otherwise, set `onChange`.',
-      );
+          'Otherwise, set `onChange`.\n' +
+          '    in select (at **)',
+      ]);
     });
 
     it('should warn about missing onChange if value is ""', async () => {
       const container = document.createElement('div');
       const root = ReactDOMClient.createRoot(container);
-      await expect(async () => {
-        await act(() => {
-          root.render(
-            <select value="">
-              <option value="monkey">A monkey!</option>
-              <option value="giraffe">A giraffe!</option>
-              <option value="gorilla">A gorilla!</option>
-            </select>,
-          );
-        });
-      }).toErrorDev(
-        'Warning: You provided a `value` prop to a form ' +
+      await act(() => {
+        root.render(
+          <select value="">
+            <option value="monkey">A monkey!</option>
+            <option value="giraffe">A giraffe!</option>
+            <option value="gorilla">A gorilla!</option>
+          </select>,
+        );
+      });
+      assertConsoleErrorDev([
+        'You provided a `value` prop to a form ' +
           'field without an `onChange` handler. This will render a read-only ' +
           'field. If the field should be mutable use `defaultValue`. ' +
-          'Otherwise, set `onChange`.',
-      );
+          'Otherwise, set `onChange`.\n' +
+          '    in select (at **)',
+      ]);
     });
   });
 });

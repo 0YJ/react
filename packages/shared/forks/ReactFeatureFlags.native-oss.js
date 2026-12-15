@@ -13,99 +13,81 @@ import typeof * as ExportsType from './ReactFeatureFlags.native-oss';
 // TODO: Align these flags with canary and delete this file once RN ships from Canary.
 
 // -----------------------------------------------------------------------------
-// TODO for next React Native major.
-//
-// Alias __TODO_NEXT_RN_MAJOR__ to false for easier skimming.
+// All flags
 // -----------------------------------------------------------------------------
-const __TODO_NEXT_RN_MAJOR__ = false;
-export const enableRefAsProp = __TODO_NEXT_RN_MAJOR__;
-export const disableStringRefs = __TODO_NEXT_RN_MAJOR__;
-export const disableLegacyMode = __TODO_NEXT_RN_MAJOR__;
-export const disableDOMTestUtils = __TODO_NEXT_RN_MAJOR__;
-export const useModernStrictMode = __TODO_NEXT_RN_MAJOR__;
-export const enableReactTestRendererWarning = __TODO_NEXT_RN_MAJOR__;
-export const enableAsyncActions = __TODO_NEXT_RN_MAJOR__;
-export const consoleManagedByDevToolsDuringStrictMode = __TODO_NEXT_RN_MAJOR__;
-export const enableDeferRootSchedulingToMicrotask = __TODO_NEXT_RN_MAJOR__;
-export const alwaysThrottleRetries = __TODO_NEXT_RN_MAJOR__;
-export const enableInfiniteRenderLoopDetection = __TODO_NEXT_RN_MAJOR__;
-export const enableComponentStackLocations = __TODO_NEXT_RN_MAJOR__;
-
-// -----------------------------------------------------------------------------
-// These are ready to flip after the next React npm release (or RN switches to
-// Canary, but can't flip before then because of react/renderer mismatches.
-// -----------------------------------------------------------------------------
-export const enableCache = __TODO_NEXT_RN_MAJOR__;
-export const enableRenderableContext = __TODO_NEXT_RN_MAJOR__;
-export const disableDefaultPropsExceptForClasses = __TODO_NEXT_RN_MAJOR__;
-
-// -----------------------------------------------------------------------------
-// Already enabled for next React Native major.
-// Hardcode these to true after the next RN major.
-//
-// Alias __NEXT_RN_MAJOR__ to true for easier skimming.
-// -----------------------------------------------------------------------------
-const __NEXT_RN_MAJOR__ = true;
-export const disableClientCache = __NEXT_RN_MAJOR__;
-export const disableLegacyContext = __NEXT_RN_MAJOR__;
-export const enableTaint = __NEXT_RN_MAJOR__;
-export const enableUnifiedSyncLane = __NEXT_RN_MAJOR__;
-export const enableFizzExternalRuntime = __NEXT_RN_MAJOR__; // DOM-only
-export const enableBinaryFlight = __NEXT_RN_MAJOR__; // DOM-only
-export const enableServerComponentKeys = __NEXT_RN_MAJOR__;
-export const enableServerComponentLogs = __NEXT_RN_MAJOR__;
-
-// DEV-only but enabled in the next RN Major.
-// Not supported by flag script to avoid the special case.
-export const debugRenderPhaseSideEffectsForStrictMode = __DEV__;
-
-// TODO: decide on React 19
-export const enableUseMemoCacheHook = false;
-export const enableUseDeferredValueInitialArg = __EXPERIMENTAL__;
-
-// -----------------------------------------------------------------------------
-// All other flags
-// -----------------------------------------------------------------------------
-export const enableCPUSuspense = false;
-export const enableDebugTracing = false;
-export const enableAsyncDebugInfo = false;
-export const enableSchedulingProfiler = __PROFILE__;
-export const enableLegacyCache = false;
-export const enableFetchInstrumentation = false;
-export const enablePostpone = false;
-export const disableCommentsAsDOMContainers = true;
-export const disableInputAttributeSyncing = false;
-export const disableIEWorkarounds = true;
-export const enableScopeAPI = false;
-export const enableCreateEventHandleAPI = false;
-export const enableSuspenseCallback = false;
-export const enableTrustedTypesIntegration = false;
-export const disableTextareaChildren = false;
-export const enableSuspenseAvoidThisFallback = false;
-export const enableSuspenseAvoidThisFallbackFizz = false;
-export const enableUseEffectEventHook = false;
-export const favorSafetyOverHydrationPerf = true;
-export const enableLegacyFBSupport = false;
-export const enableFilterEmptyStringAttributesDOM = true;
-export const enableGetInspectorDataForInstanceInProduction = false;
-export const enableRetryLaneExpiration = false;
+export const alwaysThrottleRetries: boolean = false;
+export const disableClientCache: boolean = true;
+export const disableCommentsAsDOMContainers: boolean = true;
+export const disableInputAttributeSyncing: boolean = false;
+export const disableLegacyContext: boolean = true;
+export const disableLegacyContextForFunctionComponents: boolean = true;
+export const disableSchedulerTimeoutInWorkLoop: boolean = false;
+export const disableTextareaChildren: boolean = false;
+export const enableAsyncIterableChildren: boolean = false;
+export const enableFlightWeakThenables: boolean = false;
+export const enableFlightTee: boolean = false;
+export const enableFlightObjectReferences: boolean = false;
+export const enableFlightLedgers: boolean = false;
+export const enableCPUSuspense: boolean = false;
+export const enableCreateEventHandleAPI: boolean = false;
+export const enableMoveBefore: boolean = true;
+export const enableFizzExternalRuntime: boolean = true;
+export const enableInfiniteRenderLoopDetection: boolean = false;
+export const enableInfiniteRenderLoopDetectionForceThrow: boolean = false;
+export const enableConditionalUseWarning: boolean = false;
+export const enableLegacyCache: boolean = false;
+export const enableLegacyFBSupport: boolean = false;
+export const enableLegacyHidden: boolean = false;
+export const enableNoCloningMemoCache: boolean = false;
+export const enableObjectFiber: boolean = false;
+export const enableReactTestRendererWarning: boolean = false;
+export const enableRetryLaneExpiration: boolean = false;
+export const enableComponentPerformanceTrack: boolean = true;
+export const enablePerformanceIssueReporting: boolean = false;
+export const enableSchedulingProfiler: boolean =
+  !enableComponentPerformanceTrack && __PROFILE__;
+export const enableScopeAPI: boolean = false;
+export const enableSuspenseAvoidThisFallback: boolean = false;
+export const enableSuspenseCallback: boolean = false;
+export const enableTaint: boolean = true;
+export const enableTransitionTracing: boolean = false;
+export const passChildrenWhenCloningPersistedNodes: boolean = false;
 export const retryLaneExpirationMs = 5000;
 export const syncLaneExpirationMs = 250;
 export const transitionLaneExpirationMs = 5000;
-export const disableSchedulerTimeoutInWorkLoop = false;
-export const enableLazyContextPropagation = false;
-export const enableLegacyHidden = false;
-export const forceConcurrentByDefaultForTesting = false;
-export const allowConcurrentByDefault = false;
-export const enableTransitionTracing = false;
-export const enableDO_NOT_USE_disableStrictPassiveEffect = false;
-export const passChildrenWhenCloningPersistedNodes = false;
+
+export const enableYieldingBeforePassive: boolean = false;
+
+export const enableThrottledScheduling: boolean = false;
+export const enableViewTransition: boolean = true;
+export const enableViewTransitionParentEnterExit: boolean = false;
+export const enableGestureTransition: boolean = false;
+export const enableScrollEndPolyfill: boolean = true;
+export const enableSuspenseyImages: boolean = false;
+export const enableFizzBlockingRender: boolean = true;
+export const enableSrcObject: boolean = false;
+export const enableHydrationChangeEvent: boolean = false;
+export const enableDefaultTransitionIndicator: boolean = false;
+export const enableSuspenseThrottleConfig: boolean = false;
+export const ownerStackLimit = 1e4;
+
+export const enableInternalInstanceMap: boolean = false;
+
+export const enableOptimisticKey: boolean = false;
 
 // Profiling Only
-export const enableProfilerTimer = __PROFILE__;
-export const enableProfilerCommitHooks = __PROFILE__;
-export const enableProfilerNestedUpdatePhase = __PROFILE__;
-export const enableUpdaterTracking = __PROFILE__;
+export const enableProfilerTimer: boolean = __PROFILE__;
+export const enableProfilerCommitHooks: boolean = __PROFILE__;
+export const enableProfilerNestedUpdatePhase: boolean = __PROFILE__;
+export const enableUpdaterTracking: boolean = __PROFILE__;
+
+export const eprh_enableUseKeyedStateCompilerLint: boolean = false;
+export const eprh_enableVerboseNoSetStateInEffectCompilerLint: boolean = false;
+export const eprh_enableExhaustiveEffectDependenciesCompilerLint:
+  | 'off'
+  | 'all'
+  | 'extra-only'
+  | 'missing-only' = 'off';
 
 // Flow magic to verify the exports of this file match the original version.
-((((null: any): ExportsType): FeatureFlagsType): ExportsType);
+null as any as ExportsType as FeatureFlagsType as ExportsType;

@@ -3,15 +3,17 @@
 const rollup = require('rollup');
 const babel = require('@rollup/plugin-babel').babel;
 const closure = require('./plugins/closure-plugin');
-const commonjs = require('@rollup/plugin-commonjs');
 const flowRemoveTypes = require('flow-remove-types');
+const {dts} = require('rollup-plugin-dts');
 const prettier = require('rollup-plugin-prettier');
 const replace = require('@rollup/plugin-replace');
+const typescript = require('@rollup/plugin-typescript');
 const stripBanner = require('rollup-plugin-strip-banner');
 const chalk = require('chalk');
 const resolve = require('@rollup/plugin-node-resolve').nodeResolve;
 const fs = require('fs');
-const path = require('path');
+const {performance} = require('perf_hooks');
+const childProcess = require('child_process');
 const argv = require('minimist')(process.argv.slice(2));
 const Modules = require('./modules');
 const Bundles = require('./bundles');
@@ -20,10 +22,13 @@ const Sync = require('./sync');
 const sizes = require('./plugins/sizes-plugin');
 const useForks = require('./plugins/use-forks-plugin');
 const dynamicImports = require('./plugins/dynamic-imports');
+const externalRuntime = require('./plugins/external-runtime-plugin');
 const Packaging = require('./packaging');
+const {selectShard, writeShardTimings} = require('./sharding');
 const {asyncRimRaf} = require('./utils');
-const codeFrame = require('@babel/code-frame');
+const codeFrame = require('@babel/code-frame').default;
 const Wrappers = require('./wrappers');
+const commonjs = require('@rollup/plugin-commonjs');
 
 const RELEASE_CHANNEL = process.env.RELEASE_CHANNEL;
 
@@ -48,9 +53,6 @@ const {
   NODE_ES2015,
   ESM_DEV,
   ESM_PROD,
-  UMD_DEV,
-  UMD_PROD,
-  UMD_PROFILING,
   NODE_DEV,
   NODE_PROD,
   NODE_PROFILING,
@@ -66,6 +68,8 @@ const {
   RN_FB_PROD,
   RN_FB_PROFILING,
   BROWSER_SCRIPT,
+  CJS_DTS,
+  ESM_DTS,
 } = Bundles.bundleTypes;
 
 const {getFilename} = Bundles;
@@ -89,11 +93,17 @@ function parseRequestedNames(names, toCase) {
   }
   return result;
 }
+const argvType = Array.isArray(argv.type) ? argv.type : [argv.type];
+const requestedBundleTypes = parseRequestedNames(
+  argv.type ? argvType : [],
+  'uppercase'
+);
 
-const requestedBundleTypes = argv.type
-  ? parseRequestedNames([argv.type], 'uppercase')
-  : [];
-const requestedBundleNames = parseRequestedNames(argv._, 'lowercase');
+const names = argv._;
+const requestedBundleNames = parseRequestedNames(
+  names ? names : [],
+  'lowercase'
+);
 const forcePrettyOutput = argv.pretty;
 const isWatchMode = argv.watch;
 const syncFBSourcePath = argv['sync-fbsource'];
@@ -128,7 +138,6 @@ const babelToES5Plugins = [
   '@babel/plugin-transform-arrow-functions',
   '@babel/plugin-transform-block-scoped-functions',
   '@babel/plugin-transform-shorthand-properties',
-  '@babel/plugin-transform-computed-properties',
   ['@babel/plugin-transform-block-scoping', {throwIfClosureRequired: true}],
 ];
 
@@ -136,12 +145,9 @@ function getBabelConfig(
   updateBabelOptions,
   bundleType,
   packageName,
-  externals,
   isDevelopment,
   bundle
 ) {
-  const canAccessReactObject =
-    packageName === 'react' || externals.indexOf('react') !== -1;
   let options = {
     exclude: '/**/node_modules/**',
     babelrc: false,
@@ -152,16 +158,7 @@ function getBabelConfig(
     sourcemap: false,
   };
   if (isDevelopment) {
-    options.plugins.push(
-      ...babelToES5Plugins,
-      // Turn console.error/warn() into a custom wrapper
-      [
-        require('../babel/transform-replace-console-calls'),
-        {
-          shouldError: !canAccessReactObject,
-        },
-      ]
-    );
+    options.plugins.push(...babelToES5Plugins);
   }
   if (updateBabelOptions) {
     options = updateBabelOptions(options);
@@ -228,10 +225,6 @@ function getRollupOutputOptions(
 
 function getFormat(bundleType) {
   switch (bundleType) {
-    case UMD_DEV:
-    case UMD_PROD:
-    case UMD_PROFILING:
-      return `umd`;
     case NODE_ES2015:
     case NODE_DEV:
     case NODE_PROD:
@@ -247,9 +240,11 @@ function getFormat(bundleType) {
     case RN_FB_DEV:
     case RN_FB_PROD:
     case RN_FB_PROFILING:
+    case CJS_DTS:
       return `cjs`;
     case ESM_DEV:
     case ESM_PROD:
+    case ESM_DTS:
       return `es`;
     case BROWSER_SCRIPT:
       return `iife`;
@@ -261,7 +256,6 @@ function isProductionBundleType(bundleType) {
     case NODE_ES2015:
       return true;
     case ESM_DEV:
-    case UMD_DEV:
     case NODE_DEV:
     case BUN_DEV:
     case FB_WWW_DEV:
@@ -269,10 +263,8 @@ function isProductionBundleType(bundleType) {
     case RN_FB_DEV:
       return false;
     case ESM_PROD:
-    case UMD_PROD:
     case NODE_PROD:
     case BUN_PROD:
-    case UMD_PROFILING:
     case NODE_PROFILING:
     case FB_WWW_PROD:
     case FB_WWW_PROFILING:
@@ -281,6 +273,8 @@ function isProductionBundleType(bundleType) {
     case RN_FB_PROD:
     case RN_FB_PROFILING:
     case BROWSER_SCRIPT:
+    case CJS_DTS:
+    case ESM_DTS:
       return true;
     default:
       throw new Error(`Unknown type: ${bundleType}`);
@@ -302,15 +296,14 @@ function isProfilingBundleType(bundleType) {
     case RN_OSS_PROD:
     case ESM_DEV:
     case ESM_PROD:
-    case UMD_DEV:
-    case UMD_PROD:
     case BROWSER_SCRIPT:
+    case CJS_DTS:
+    case ESM_DTS:
       return false;
     case FB_WWW_PROFILING:
     case NODE_PROFILING:
     case RN_FB_PROFILING:
     case RN_OSS_PROFILING:
-    case UMD_PROFILING:
       return true;
     default:
       throw new Error(`Unknown type: ${bundleType}`);
@@ -318,10 +311,6 @@ function isProfilingBundleType(bundleType) {
 }
 
 function getBundleTypeFlags(bundleType) {
-  const isUMDBundle =
-    bundleType === UMD_DEV ||
-    bundleType === UMD_PROD ||
-    bundleType === UMD_PROFILING;
   const isFBWWWBundle =
     bundleType === FB_WWW_DEV ||
     bundleType === FB_WWW_PROD ||
@@ -341,17 +330,10 @@ function getBundleTypeFlags(bundleType) {
 
   const shouldStayReadable = isFBWWWBundle || isRNBundle || forcePrettyOutput;
 
-  const shouldBundleDependencies =
-    bundleType === UMD_DEV ||
-    bundleType === UMD_PROD ||
-    bundleType === UMD_PROFILING;
-
   return {
-    isUMDBundle,
     isFBWWWBundle,
     isRNBundle,
     isFBRNBundle,
-    shouldBundleDependencies,
     shouldStayReadable,
   };
 }
@@ -372,7 +354,6 @@ function forbidFBJSImports() {
 
 function getPlugins(
   entry,
-  externals,
   updateBabelOptions,
   filename,
   packageName,
@@ -382,44 +363,31 @@ function getPlugins(
   pureExternalModules,
   bundle
 ) {
+  // Short-circuit if we're only building a .d.ts bundle
+  if (bundleType === CJS_DTS || bundleType === ESM_DTS) {
+    return [dts({tsconfig: bundle.tsconfig})];
+  }
   try {
     const forks = Modules.getForks(bundleType, entry, moduleType, bundle);
     const isProduction = isProductionBundleType(bundleType);
     const isProfiling = isProfilingBundleType(bundleType);
 
-    const {isUMDBundle, shouldStayReadable} = getBundleTypeFlags(bundleType);
-
-    const needsMinifiedByClosure = isProduction && bundleType !== ESM_PROD;
-
-    // Any other packages that should specifically _not_ have sourcemaps
-    const sourcemapPackageExcludes = [
-      // Having `//#sourceMappingUrl` for the `react-debug-tools` prod bundle breaks
-      // `ReactDevToolsHooksIntegration-test.js`, because it changes Node's generated
-      // stack traces and thus alters the hook name parsing behavior.
-      // Also, this is an internal-only package that doesn't need sourcemaps anyway
-      'react-debug-tools',
-    ];
-
-    // Generate sourcemaps for true "production" build artifacts
-    // that will be used by bundlers, such as `react-dom.production.min.js`.
-    // Also include profiling builds as well.
-    // UMD builds are rarely used and not worth having sourcemaps.
-    const needsSourcemaps =
-      needsMinifiedByClosure &&
-      // This will only exclude `unstable_server-external-runtime.js` artifact
-      // To start generating sourcemaps for it, we should stop manually copying it to `facebook-www`
-      // and force `react-dom` to include .map files in npm-package at the root level
-      bundleType !== BROWSER_SCRIPT &&
-      !isUMDBundle &&
-      !sourcemapPackageExcludes.includes(entry) &&
-      !shouldStayReadable;
+    const needsMinifiedByClosure =
+      bundleType !== ESM_PROD &&
+      bundleType !== ESM_DEV &&
+      // TODO(@poteto) figure out ICE in closure compiler for eslint-plugin-react-hooks (ts)
+      bundle.tsconfig == null;
 
     return [
       // Keep dynamic imports as externals
       dynamicImports(),
+      bundle.tsconfig != null ? typescript({tsconfig: bundle.tsconfig}) : false,
       {
         name: 'rollup-plugin-flow-remove-types',
-        transform(code) {
+        transform(code, id) {
+          if (bundle.tsconfig != null && !id.endsWith('.js')) {
+            return null;
+          }
           const transformed = flowRemoveTypes(code);
           return {
             code: transformed.toString(),
@@ -427,13 +395,16 @@ function getPlugins(
           };
         },
       },
+      // See https://github.com/rollup/plugins/issues/1425
+      bundle.tsconfig != null ? commonjs({strictRequires: true}) : false,
       // Shim any modules that need forking in this environment.
       useForks(forks),
       // Ensure we don't try to bundle any fbjs modules.
       forbidFBJSImports(),
       // Use Node resolution mechanism.
       resolve({
-        // skip: externals, // TODO: options.skip was removed in @rollup/plugin-node-resolve 3.0.0
+        // `external` rollup config takes care of marking builtins as externals
+        preferBuiltins: false,
       }),
       // Remove license headers from individual modules
       stripBanner({
@@ -445,35 +416,35 @@ function getPlugins(
           updateBabelOptions,
           bundleType,
           packageName,
-          externals,
           !isProduction,
           bundle
         )
       ),
-      // Remove 'use strict' from individual source files.
-      {
-        name: "remove 'use strict'",
-        transform(source) {
-          return source.replace(/['"]use strict["']/g, '');
-        },
-      },
+      // Remove 'use strict' from individual source files. We skip eslint-plugin-react-hooks because
+      // it bundles compiler-type code that may examine "use strict" used outside of a directive
+      // context, e.g. as a StringLiteral.
+      bundle.name !== 'eslint-plugin-react-hooks'
+        ? {
+            name: "remove 'use strict'",
+            transform(source) {
+              return source.replace(/['"]use strict["']/g, '');
+            },
+          }
+        : false,
       // Turn __DEV__ and process.env checks into constants.
       replace({
         preventAssignment: true,
         values: {
           __DEV__: isProduction ? 'false' : 'true',
           __PROFILE__: isProfiling || !isProduction ? 'true' : 'false',
-          __UMD__: isUMDBundle ? 'true' : 'false',
           'process.env.NODE_ENV': isProduction
             ? "'production'"
             : "'development'",
           __EXPERIMENTAL__,
         },
       }),
-      // The CommonJS plugin *only* exists to pull "art" into "react-art".
-      // I'm going to port "art" to ES modules to avoid this problem.
-      // Please don't enable this for anything else!
-      isUMDBundle && entry === 'react-art' && commonjs(),
+      // For the external runtime we turn global identifiers into local.
+      entry.includes('server-external-runtime') && externalRuntime(),
       {
         name: 'top-level-definitions',
         renderChunk(source) {
@@ -483,141 +454,64 @@ function getPlugins(
             globalName,
             filename,
             moduleType,
-            bundle.wrapWithModuleBoundaries
+            bundle.wrapWithModuleBoundaries,
+            bundle.wrapWithNodeDevGuard
           );
         },
       },
-      // License and haste headers for artifacts with sourcemaps
-      // For artifacts with sourcemaps we apply these headers
-      // before passing sources to the Closure compiler, which will be building sourcemaps
-      needsSourcemaps && {
-        name: 'license-and-signature-header-for-artifacts-with-sourcemaps',
-        renderChunk(source) {
-          return Wrappers.wrapWithLicenseHeader(
-            source,
-            bundleType,
-            globalName,
-            filename,
-            moduleType
-          );
-        },
-      },
-      // Apply dead code elimination and/or minification.
-      // closure doesn't yet support leaving ESM imports intact
+      // For production builds, compile with Closure. We do this even for the
+      // "non-minified" production builds because Closure is much better at
+      // minification than what most applications use. During this step, we do
+      // preserve the original symbol names, though, so the resulting code is
+      // relatively readable.
+      //
+      // For the minified builds, the names will be mangled later.
+      //
+      // We don't bother with sourcemaps at this step. The sourcemaps we publish
+      // are only for whitespace and symbol renaming; they don't map back to
+      // before Closure was applied.
       needsMinifiedByClosure &&
-        closure(
-          {
-            compilation_level: 'SIMPLE',
-            language_in: 'ECMASCRIPT_2020',
-            language_out:
-              bundleType === NODE_ES2015
-                ? 'ECMASCRIPT_2020'
-                : bundleType === BROWSER_SCRIPT
+        closure({
+          compilation_level: 'SIMPLE',
+          language_in: 'ECMASCRIPT_2020',
+          language_out:
+            bundleType === NODE_ES2015
+              ? 'ECMASCRIPT_2020'
+              : bundleType === BROWSER_SCRIPT
                 ? 'ECMASCRIPT5'
                 : 'ECMASCRIPT5_STRICT',
-            emit_use_strict:
-              bundleType !== BROWSER_SCRIPT &&
-              bundleType !== ESM_PROD &&
-              bundleType !== ESM_DEV,
-            env: 'CUSTOM',
-            warning_level: 'QUIET',
-            source_map_include_content: true,
-            use_types_for_optimization: false,
-            process_common_js_modules: false,
-            rewrite_polyfills: false,
-            inject_libraries: false,
-            allow_dynamic_import: true,
+          emit_use_strict:
+            bundleType !== BROWSER_SCRIPT &&
+            bundleType !== ESM_PROD &&
+            bundleType !== ESM_DEV,
+          env: 'CUSTOM',
+          warning_level: 'QUIET',
+          source_map_include_content: true,
+          use_types_for_optimization: false,
+          process_common_js_modules: false,
+          rewrite_polyfills: false,
+          inject_libraries: false,
+          allow_dynamic_import: true,
 
-            // Don't let it create global variables in the browser.
-            // https://github.com/facebook/react/issues/10909
-            assume_function_wrapper: !isUMDBundle,
-            renaming: !shouldStayReadable,
-          },
-          {needsSourcemaps}
-        ),
-      // Add the whitespace back if necessary.
-      shouldStayReadable &&
+          // Don't let it create global variables in the browser.
+          // https://github.com/react/react/issues/10909
+          assume_function_wrapper: true,
+
+          // Don't rename symbols (variable names, functions, etc). We leave
+          // this up to the application to handle, if they want. Otherwise gzip
+          // takes care of it.
+          renaming: false,
+        }),
+      needsMinifiedByClosure &&
+        // Add the whitespace back
         prettier({
           parser: 'flow',
           singleQuote: false,
           trailingComma: 'none',
           bracketSpacing: true,
         }),
-      needsSourcemaps && {
-        name: 'generate-prod-bundle-sourcemaps',
-        async renderChunk(minifiedCodeWithChangedHeader, chunk, options, meta) {
-          // We want to generate a sourcemap that shows the production bundle source
-          // as it existed before Closure Compiler minified that chunk, rather than
-          // showing the "original" individual source files. This better shows
-          // what is actually running in the app.
-
-          // Use a path like `node_modules/react/cjs/react.production.min.js.map` for the sourcemap file
-          const finalSourcemapPath = options.file.replace('.js', '.js.map');
-          const finalSourcemapFilename = path.basename(finalSourcemapPath);
-          const outputFolder = path.dirname(options.file);
-
-          // Read the sourcemap that Closure wrote to disk
-          const sourcemapAfterClosure = JSON.parse(
-            fs.readFileSync(finalSourcemapPath, 'utf8')
-          );
-
-          // Represent the "original" bundle as a file with no `.min` in the name
-          const filenameWithoutMin = filename.replace('.min', '');
-          // There's _one_ artifact where the incoming filename actually contains
-          // a folder name: "use-sync-external-store-shim/with-selector.production.js".
-          // The output path already has the right structure, but we need to strip this
-          // down to _just_ the JS filename.
-          const preMinifiedFilename = path.basename(filenameWithoutMin);
-
-          // CC generated a file list that only contains the tempfile name.
-          // Replace that with a more meaningful "source" name for this bundle
-          // that represents "the bundled source before minification".
-          sourcemapAfterClosure.sources = [preMinifiedFilename];
-          sourcemapAfterClosure.file = filename;
-
-          // All our code is considered "third-party" and should be ignored by default.
-          sourcemapAfterClosure.ignoreList = [0];
-
-          // We'll write the pre-minified source to disk as a separate file.
-          // Because it sits on disk, there's no need to have it in the `sourcesContent` array.
-          // That also makes the file easier to read, and available for use by scripts.
-          // This should be the only file in the array.
-          const [preMinifiedBundleSource] =
-            sourcemapAfterClosure.sourcesContent;
-
-          // Remove this entirely - we're going to write the file to disk instead.
-          delete sourcemapAfterClosure.sourcesContent;
-
-          const preMinifiedBundlePath = path.join(
-            outputFolder,
-            preMinifiedFilename
-          );
-
-          // Write the original source to disk as a separate file
-          fs.writeFileSync(preMinifiedBundlePath, preMinifiedBundleSource);
-
-          // Overwrite the Closure-generated file with the final combined sourcemap
-          fs.writeFileSync(
-            finalSourcemapPath,
-            JSON.stringify(sourcemapAfterClosure)
-          );
-
-          // Add the sourcemap URL to the actual bundle, so that tools pick it up
-          const sourceWithMappingUrl =
-            minifiedCodeWithChangedHeader +
-            `\n//# sourceMappingURL=${finalSourcemapFilename}`;
-
-          return {
-            code: sourceWithMappingUrl,
-            map: null,
-          };
-        },
-      },
-      // License and haste headers for artifacts without sourcemaps
-      // Primarily used for FB-artifacts, which should preserve specific format of the header
-      // Which potentially can be changed by Closure minification
-      !needsSourcemaps && {
-        name: 'license-and-signature-header-for-artifacts-without-sourcemaps',
+      {
+        name: 'license-and-signature-header',
         renderChunk(source) {
           return Wrappers.wrapWithLicenseHeader(
             source,
@@ -661,10 +555,10 @@ function shouldSkipBundle(bundle, bundleType) {
     return true;
   }
   if (requestedBundleTypes.length > 0) {
-    const isAskingForDifferentType = requestedBundleTypes.every(
-      requestedType => bundleType.indexOf(requestedType) === -1
+    const hasRequestedBundleType = requestedBundleTypes.some(requestedType =>
+      bundleType.includes(requestedType)
     );
-    if (isAskingForDifferentType) {
+    if (!hasRequestedBundleType) {
       return true;
     }
   }
@@ -692,7 +586,7 @@ function shouldSkipBundle(bundle, bundleType) {
   return false;
 }
 
-function resolveEntryFork(resolvedEntry, isFBBundle) {
+function resolveEntryFork(resolvedEntry, isFBBundle, isDev) {
   // Pick which entry point fork to use:
   // .modern.fb.js
   // .classic.fb.js
@@ -700,16 +594,28 @@ function resolveEntryFork(resolvedEntry, isFBBundle) {
   // .stable.js
   // .experimental.js
   // .js
+  // or any of those plus .development.js
 
   if (isFBBundle) {
     const resolvedFBEntry = resolvedEntry.replace(
       '.js',
       __EXPERIMENTAL__ ? '.modern.fb.js' : '.classic.fb.js'
     );
+    const devFBEntry = resolvedFBEntry.replace('.js', '.development.js');
+    if (isDev && fs.existsSync(devFBEntry)) {
+      return devFBEntry;
+    }
     if (fs.existsSync(resolvedFBEntry)) {
       return resolvedFBEntry;
     }
     const resolvedGenericFBEntry = resolvedEntry.replace('.js', '.fb.js');
+    const devGenericFBEntry = resolvedGenericFBEntry.replace(
+      '.js',
+      '.development.js'
+    );
+    if (isDev && fs.existsSync(devGenericFBEntry)) {
+      return devGenericFBEntry;
+    }
     if (fs.existsSync(resolvedGenericFBEntry)) {
       return resolvedGenericFBEntry;
     }
@@ -719,6 +625,10 @@ function resolveEntryFork(resolvedEntry, isFBBundle) {
     '.js',
     __EXPERIMENTAL__ ? '.experimental.js' : '.stable.js'
   );
+  const devForkedEntry = resolvedForkedEntry.replace('.js', '.development.js');
+  if (isDev && fs.existsSync(devForkedEntry)) {
+    return devForkedEntry;
+  }
   if (fs.existsSync(resolvedForkedEntry)) {
     return resolvedForkedEntry;
   }
@@ -733,20 +643,19 @@ async function createBundle(bundle, bundleType) {
   const format = getFormat(bundleType);
   const packageName = Packaging.getPackageName(bundle.entry);
 
-  const {isFBWWWBundle, isFBRNBundle, shouldBundleDependencies} =
-    getBundleTypeFlags(bundleType);
+  const {isFBWWWBundle, isFBRNBundle} = getBundleTypeFlags(bundleType);
 
-  let resolvedEntry = resolveEntryFork(
+  const resolvedEntry = resolveEntryFork(
     require.resolve(bundle.entry),
-    isFBWWWBundle || isFBRNBundle
+    isFBWWWBundle || isFBRNBundle,
+    !isProductionBundleType(bundleType)
   );
 
   const peerGlobals = Modules.getPeerGlobals(bundle.externals, bundleType);
   let externals = Object.keys(peerGlobals);
-  if (!shouldBundleDependencies) {
-    const deps = Modules.getDependencies(bundleType, bundle.entry);
-    externals = externals.concat(deps);
-  }
+
+  const deps = Modules.getDependencies(bundleType, bundle.entry);
+  externals = externals.concat(deps);
 
   const importSideEffects = Modules.getImportSideEffects();
   const pureExternalModules = Object.keys(importSideEffects).filter(
@@ -763,7 +672,7 @@ async function createBundle(bundle, bundleType) {
     external(id) {
       const containsThisModule = pkg => id === pkg || id.startsWith(pkg + '/');
       const isProvidedByDependency = externals.some(containsThisModule);
-      if (!shouldBundleDependencies && isProvidedByDependency) {
+      if (isProvidedByDependency) {
         if (id.indexOf('/src/') !== -1) {
           throw Error(
             'You are trying to import ' +
@@ -782,7 +691,6 @@ async function createBundle(bundle, bundleType) {
     onwarn: handleRollupWarning,
     plugins: getPlugins(
       bundle.entry,
-      externals,
       bundle.babel,
       filename,
       packageName,
@@ -916,6 +824,11 @@ function handleRollupError(error) {
   }
 }
 
+function runShellCommand(command) {
+  console.log(chalk.dim('Running: ') + chalk.cyan(command));
+  childProcess.execSync(command, {stdio: 'inherit', shell: true});
+}
+
 async function buildEverything() {
   if (!argv['unsafe-partial']) {
     await asyncRimRaf('build');
@@ -931,9 +844,6 @@ async function buildEverything() {
       [bundle, NODE_ES2015],
       [bundle, ESM_DEV],
       [bundle, ESM_PROD],
-      [bundle, UMD_DEV],
-      [bundle, UMD_PROD],
-      [bundle, UMD_PROFILING],
       [bundle, NODE_DEV],
       [bundle, NODE_PROD],
       [bundle, NODE_PROFILING],
@@ -948,7 +858,9 @@ async function buildEverything() {
       [bundle, RN_FB_DEV],
       [bundle, RN_FB_PROD],
       [bundle, RN_FB_PROFILING],
-      [bundle, BROWSER_SCRIPT]
+      [bundle, BROWSER_SCRIPT],
+      [bundle, CJS_DTS],
+      [bundle, ESM_DTS]
     );
   }
 
@@ -956,17 +868,36 @@ async function buildEverything() {
     return !shouldSkipBundle(bundle, bundleType);
   });
 
-  if (process.env.CIRCLE_NODE_TOTAL) {
-    // In CI, parallelize bundles across multiple tasks.
-    const nodeTotal = parseInt(process.env.CIRCLE_NODE_TOTAL, 10);
-    const nodeIndex = parseInt(process.env.CIRCLE_NODE_INDEX, 10);
-    bundles = bundles.filter((_, i) => i % nodeTotal === nodeIndex);
+  // Prefixed with the channel because feature-flag forks change the cost of
+  // some heavy bundles.
+  const shardKeyOf = ([bundle, bundleType]) =>
+    process.env.RELEASE_CHANNEL +
+    '/' +
+    getFilename(bundle, bundleType) +
+    ' (' +
+    bundleType.toLowerCase() +
+    ')';
+
+  if (process.env.CI_TOTAL && process.env.CI_INDEX) {
+    const nodeTotal = parseInt(process.env.CI_TOTAL, 10);
+    const nodeIndex = parseInt(process.env.CI_INDEX, 10);
+    bundles = selectShard(bundles, shardKeyOf, nodeTotal, nodeIndex);
   }
 
+  const shardTimings = [];
   // eslint-disable-next-line no-for-of-loops/no-for-of-loops
   for (const [bundle, bundleType] of bundles) {
+    if (bundle.prebuild) {
+      runShellCommand(bundle.prebuild);
+    }
+    const start = performance.now();
     await createBundle(bundle, bundleType);
+    shardTimings.push({
+      key: shardKeyOf([bundle, bundleType]),
+      seconds: (performance.now() - start) / 1000,
+    });
   }
+  writeShardTimings(shardTimings);
 
   await Packaging.copyAllShims();
   await Packaging.prepareNpmPackages();

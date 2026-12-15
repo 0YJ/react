@@ -19,7 +19,9 @@ function shim(...args: any): empty {
 }
 
 // Mutation (when unsupported)
-export const supportsMutation = false;
+export const supportsMutation: boolean = false;
+export const cloneMutableInstance = shim;
+export const cloneMutableTextInstance = shim;
 export const appendChild = shim;
 export const appendChildToContainer = shim;
 export const commitTextUpdate = shim;
@@ -35,3 +37,5 @@ export const hideTextInstance = shim;
 export const unhideInstance = shim;
 export const unhideTextInstance = shim;
 export const clearContainer = shim;
+export type GestureTimeline = any;
+export const getCurrentGestureOffset = shim;

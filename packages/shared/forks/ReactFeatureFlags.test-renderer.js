@@ -10,71 +10,69 @@
 import typeof * as FeatureFlagsType from 'shared/ReactFeatureFlags';
 import typeof * as ExportsType from './ReactFeatureFlags.test-renderer';
 
-export const debugRenderPhaseSideEffectsForStrictMode = false;
-export const enableDebugTracing = false;
-export const enableAsyncDebugInfo = false;
-export const enableSchedulingProfiler = false;
-export const enableProfilerTimer = __PROFILE__;
-export const enableProfilerCommitHooks = __PROFILE__;
-export const enableProfilerNestedUpdatePhase = __PROFILE__;
-export const enableUpdaterTracking = false;
-export const enableCache = true;
-export const enableLegacyCache = __EXPERIMENTAL__;
-export const enableFetchInstrumentation = true;
-export const enableBinaryFlight = true;
-export const enableTaint = true;
-export const enablePostpone = false;
-export const disableCommentsAsDOMContainers = true;
-export const disableInputAttributeSyncing = false;
-export const disableIEWorkarounds = true;
-export const enableScopeAPI = false;
-export const enableCreateEventHandleAPI = false;
-export const enableSuspenseCallback = false;
-export const enableTrustedTypesIntegration = false;
-export const disableTextareaChildren = false;
-export const enableSuspenseAvoidThisFallback = false;
-export const enableSuspenseAvoidThisFallbackFizz = false;
-export const enableCPUSuspense = false;
-export const enableUseMemoCacheHook = true;
-export const enableUseEffectEventHook = false;
-export const favorSafetyOverHydrationPerf = true;
-export const enableComponentStackLocations = true;
-export const enableLegacyFBSupport = false;
-export const enableFilterEmptyStringAttributesDOM = true;
-export const enableGetInspectorDataForInstanceInProduction = false;
+export const enableSchedulingProfiler: boolean = false;
+export const enableProfilerTimer: boolean = __PROFILE__;
+export const enableProfilerCommitHooks: boolean = __PROFILE__;
+export const enableProfilerNestedUpdatePhase: boolean = __PROFILE__;
+export const enableComponentPerformanceTrack: boolean = true;
+export const enablePerformanceIssueReporting: boolean = false;
+export const enableUpdaterTracking: boolean = false;
+export const enableLegacyCache: boolean = __EXPERIMENTAL__;
+export const enableAsyncIterableChildren: boolean = false;
+export const enableFlightWeakThenables: boolean = false;
+export const enableFlightTee: boolean = false;
+export const enableFlightObjectReferences: boolean = false;
+export const enableFlightLedgers: boolean = false;
+export const enableTaint: boolean = true;
+export const disableCommentsAsDOMContainers: boolean = true;
+export const disableInputAttributeSyncing: boolean = false;
+export const enableScopeAPI: boolean = false;
+export const enableCreateEventHandleAPI: boolean = false;
+export const enableSuspenseCallback: boolean = false;
+export const disableTextareaChildren: boolean = false;
+export const enableSuspenseAvoidThisFallback: boolean = false;
+export const enableCPUSuspense: boolean = false;
+export const enableNoCloningMemoCache: boolean = false;
+export const enableLegacyFBSupport: boolean = false;
+export const enableMoveBefore: boolean = false;
 
-export const enableRetryLaneExpiration = false;
+export const enableRetryLaneExpiration: boolean = false;
 export const retryLaneExpirationMs = 5000;
 export const syncLaneExpirationMs = 250;
 export const transitionLaneExpirationMs = 5000;
 
-export const disableSchedulerTimeoutInWorkLoop = false;
-export const enableLazyContextPropagation = false;
-export const enableLegacyHidden = false;
-export const forceConcurrentByDefaultForTesting = false;
-export const enableUnifiedSyncLane = __EXPERIMENTAL__;
-export const allowConcurrentByDefault = false;
+export const disableSchedulerTimeoutInWorkLoop: boolean = false;
+export const enableLegacyHidden: boolean = false;
 
-export const consoleManagedByDevToolsDuringStrictMode = false;
+export const enableTransitionTracing: boolean = false;
 
-export const enableTransitionTracing = false;
+export const enableFizzExternalRuntime: boolean = true;
 
-export const useModernStrictMode = false;
-export const enableDO_NOT_USE_disableStrictPassiveEffect = false;
-export const enableFizzExternalRuntime = true;
-export const enableDeferRootSchedulingToMicrotask = true;
+export const alwaysThrottleRetries: boolean = true;
 
-export const enableAsyncActions = true;
+export const passChildrenWhenCloningPersistedNodes: boolean = false;
+export const disableClientCache: boolean = true;
 
-export const alwaysThrottleRetries = true;
+export const enableInfiniteRenderLoopDetection: boolean = false;
+export const enableInfiniteRenderLoopDetectionForceThrow: boolean = false;
+export const enableConditionalUseWarning: boolean = true;
 
-export const passChildrenWhenCloningPersistedNodes = false;
-export const enableUseDeferredValueInitialArg = __EXPERIMENTAL__;
-export const disableClientCache = true;
+export const enableYieldingBeforePassive: boolean = true;
 
-export const enableServerComponentKeys = true;
-export const enableServerComponentLogs = true;
-export const enableInfiniteRenderLoopDetection = false;
+export const enableThrottledScheduling: boolean = false;
+export const enableViewTransition: boolean = true;
+export const enableViewTransitionParentEnterExit = __EXPERIMENTAL__;
+export const enableGestureTransition: boolean = false;
+export const enableScrollEndPolyfill: boolean = true;
+export const enableSuspenseyImages: boolean = false;
+export const enableFizzBlockingRender: boolean = true;
+export const enableSrcObject: boolean = false;
+export const enableHydrationChangeEvent: boolean = false;
+export const enableDefaultTransitionIndicator: boolean = false;
+export const enableSuspenseThrottleConfig: boolean = false;
+export const ownerStackLimit = 1e4;
+
+export const enableInternalInstanceMap: boolean = false;
 
 // TODO: This must be in sync with the main ReactFeatureFlags file because
 // the Test Renderer's value must be the same as the one used by the
@@ -83,14 +81,21 @@ export const enableInfiniteRenderLoopDetection = false;
 // We really need to get rid of this whole module. Any test renderer specific
 // flags should be handled by the Fiber config.
 // const __NEXT_MAJOR__ = __EXPERIMENTAL__;
-export const enableRefAsProp = true;
-export const disableStringRefs = true;
-export const disableLegacyMode = true;
-export const disableLegacyContext = true;
-export const disableDOMTestUtils = true;
-export const enableRenderableContext = true;
-export const enableReactTestRendererWarning = true;
-export const disableDefaultPropsExceptForClasses = true;
+export const disableLegacyContext: boolean = true;
+export const disableLegacyContextForFunctionComponents: boolean = true;
+export const enableReactTestRendererWarning: boolean = true;
+
+export const enableObjectFiber: boolean = false;
+
+export const enableOptimisticKey: boolean = false;
+
+export const eprh_enableUseKeyedStateCompilerLint: boolean = false;
+export const eprh_enableVerboseNoSetStateInEffectCompilerLint: boolean = false;
+export const eprh_enableExhaustiveEffectDependenciesCompilerLint:
+  | 'off'
+  | 'all'
+  | 'extra-only'
+  | 'missing-only' = 'off';
 
 // Flow magic to verify the exports of this file match the original version.
-((((null: any): ExportsType): FeatureFlagsType): ExportsType);
+null as any as ExportsType as FeatureFlagsType as ExportsType;

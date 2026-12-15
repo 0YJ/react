@@ -101,6 +101,56 @@ describe('ReactDOMFizzShellHydration', () => {
     }
   }
 
+  async function hydrateRootAndCollectErrors(reactNode) {
+    const errors = [];
+    await clientAct(async () => {
+      ReactDOMClient.hydrateRoot(container, reactNode, {
+        onCaughtError(error) {
+          Scheduler.log('onCaughtError: ' + error.message);
+          errors.push('caught: ' + error.message);
+        },
+        onUncaughtError(error) {
+          Scheduler.log('onUncaughtError: ' + error.message);
+          errors.push('uncaught: ' + error.message);
+        },
+        onRecoverableError(error) {
+          Scheduler.log('onRecoverableError: ' + error.message);
+          errors.push('recoverable: ' + error.message);
+        },
+      });
+    });
+    return errors;
+  }
+
+  function createErrorBoundaryAndBomb() {
+    class ErrorBoundary extends React.Component {
+      constructor(props) {
+        super(props);
+        this.state = {error: null};
+      }
+
+      static getDerivedStateFromError(error) {
+        return {error};
+      }
+
+      componentDidCatch() {}
+
+      render() {
+        if (this.state.error) {
+          return 'Something went wrong: ' + this.state.error.message;
+        }
+
+        return this.props.children;
+      }
+    }
+
+    function Bomb() {
+      throw new Error('boom');
+    }
+
+    return {ErrorBoundary, Bomb};
+  }
+
   function resolveText(text) {
     const record = textCache.get(text);
     if (record === undefined) {
@@ -167,7 +217,7 @@ describe('ReactDOMFizzShellHydration', () => {
     textCache = new Map();
   }
 
-  test('suspending in the shell during hydration', async () => {
+  it('suspending in the shell during hydration', async () => {
     const div = React.createRef(null);
 
     function App() {
@@ -207,7 +257,7 @@ describe('ReactDOMFizzShellHydration', () => {
     expect(container.textContent).toBe('Shell');
   });
 
-  test('suspending in the shell during a normal client render', async () => {
+  it('suspending in the shell during a normal client render', async () => {
     // Same as previous test but during a normal client render, no hydration
     function App() {
       return <AsyncText text="Shell" />;
@@ -226,7 +276,7 @@ describe('ReactDOMFizzShellHydration', () => {
     expect(container.textContent).toBe('Shell');
   });
 
-  test(
+  it(
     'updating the root at lower priority than initial hydration does not ' +
       'force a client render',
     async () => {
@@ -255,7 +305,39 @@ describe('ReactDOMFizzShellHydration', () => {
     },
   );
 
-  test('updating the root while the shell is suspended forces a client render', async () => {
+  it(
+    'updating the root at same priority as initial hydration does not ' +
+      'force a client render',
+    async () => {
+      function App() {
+        return <Text text="Initial" />;
+      }
+
+      // Server render
+      await resolveText('Initial');
+      await serverAct(async () => {
+        const {pipe} = ReactDOMFizzServer.renderToPipeableStream(<App />);
+        pipe(writable);
+      });
+      assertLog(['Initial']);
+
+      await clientAct(async () => {
+        let root;
+        startTransition(() => {
+          root = ReactDOMClient.hydrateRoot(container, <App />);
+        });
+        // This has lower priority than the initial hydration, so the update
+        // won't be processed until after hydration finishes.
+        startTransition(() => {
+          root.render(<Text text="Updated" />);
+        });
+      });
+      assertLog(['Initial', 'Updated']);
+      expect(container.textContent).toBe('Updated');
+    },
+  );
+
+  it('updating the root while the shell is suspended forces a client render', async () => {
     function App() {
       return <AsyncText text="Shell" />;
     }
@@ -293,7 +375,7 @@ describe('ReactDOMFizzShellHydration', () => {
     expect(container.textContent).toBe('New screen');
   });
 
-  test('TODO: A large component stack causes SSR to stack overflow', async () => {
+  it('recovers from a large component stack during SSR', async () => {
     spyOnDevAndProd(console, 'error').mockImplementation(() => {});
 
     function NestedComponent({depth}: {depth: number}) {
@@ -303,16 +385,16 @@ describe('ReactDOMFizzShellHydration', () => {
       return <NestedComponent depth={depth - 1} />;
     }
 
-    // Server render
+    await resolveText('Shell');
     await serverAct(async () => {
-      ReactDOMFizzServer.renderToPipeableStream(
+      const {pipe} = ReactDOMFizzServer.renderToPipeableStream(
         <NestedComponent depth={3000} />,
       );
+      pipe(writable);
     });
-    expect(console.error).toHaveBeenCalledTimes(1);
-    expect(console.error.mock.calls[0][0].toString()).toBe(
-      'RangeError: Maximum call stack size exceeded',
-    );
+    expect(console.error).not.toHaveBeenCalled();
+    assertLog(['Shell']);
+    expect(container.textContent).toBe('Shell');
   });
 
   it('client renders when an error is thrown in an error boundary', async () => {
@@ -623,4 +705,134 @@ describe('ReactDOMFizzShellHydration', () => {
       expect(container.innerHTML).toBe('Client');
     },
   );
+
+  it(
+    'does not corrupt hooks during hydration when conditional use suspends ' +
+      'after a cascading update (#33580)',
+    async () => {
+      const {ErrorBoundary, Bomb} = createErrorBoundaryAndBomb();
+
+      function Updater({setPromise}) {
+        const [state, setState] = React.useState(false);
+
+        React.useEffect(() => {
+          setState(true);
+          startTransition(() => {
+            setPromise(Promise.resolve('resolved'));
+          });
+        }, [state]);
+
+        return null;
+      }
+
+      function Page() {
+        const [promise, setPromise] = React.useState(null);
+        const value = promise ? React.use(promise) : promise;
+
+        React.useMemo(() => {}, []);
+
+        return (
+          <>
+            <Updater setPromise={setPromise} />
+            <React.Suspense fallback="Loading...">
+              <ErrorBoundary>
+                <Bomb />
+              </ErrorBoundary>
+            </React.Suspense>
+            {value !== null ? value : 'hello world'}
+          </>
+        );
+      }
+
+      function App() {
+        return <Page />;
+      }
+
+      await serverAct(async () => {
+        const {pipe} = ReactDOMFizzServer.renderToPipeableStream(<App />, {
+          onError(error) {
+            Scheduler.log('onError: ' + error.message);
+          },
+        });
+        pipe(writable);
+      });
+      assertLog(['onError: boom']);
+
+      const errors = await hydrateRootAndCollectErrors(<App />);
+      assertLog(['onCaughtError: boom']);
+
+      expect(
+        errors.find(error => error.includes('Rendered more hooks')),
+      ).toBeUndefined();
+      expect(container.textContent).toBe('Something went wrong: boomresolved');
+    },
+  );
+
+  it('preserves hooks when suspension happens before the first tracked hook', async () => {
+    const {ErrorBoundary, Bomb} = createErrorBoundaryAndBomb();
+    let setReady;
+
+    function Updater({setPromise}) {
+      React.useEffect(() => {
+        setReady(true);
+        startTransition(() => {
+          setPromise(Promise.resolve('resolved'));
+        });
+      }, []);
+
+      return null;
+    }
+
+    function Page({promise}) {
+      const value = promise ? React.use(promise) : promise;
+
+      const [ready, _setReady] = React.useState(false);
+      setReady = _setReady;
+
+      React.useMemo(() => {}, []);
+
+      return (
+        <>
+          <React.Suspense fallback="Loading...">
+            <ErrorBoundary>
+              <Bomb />
+            </ErrorBoundary>
+          </React.Suspense>
+          <span>{ready ? 'ready' : 'not-ready'}</span>
+          <span>{value !== null ? value : 'hello world'}</span>
+        </>
+      );
+    }
+
+    function App() {
+      const [promise, setPromise] = React.useState(null);
+
+      return (
+        <>
+          <Updater setPromise={setPromise} />
+          <Page promise={promise} />
+        </>
+      );
+    }
+
+    await serverAct(async () => {
+      const {pipe} = ReactDOMFizzServer.renderToPipeableStream(<App />, {
+        onError(error) {
+          Scheduler.log('onError: ' + error.message);
+        },
+      });
+      pipe(writable);
+    });
+    assertLog(['onError: boom']);
+
+    const errors = await hydrateRootAndCollectErrors(<App />);
+    assertLog(['onCaughtError: boom']);
+
+    expect(
+      errors.find(error => error.includes('Rendered more hooks')),
+    ).toBeUndefined();
+    expect(container.textContent).toBe(
+      'Something went wrong: boomreadyresolved',
+    );
+  });
 });

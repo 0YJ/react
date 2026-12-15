@@ -169,7 +169,7 @@ describe('ReactTransition', () => {
   }
 
   // @gate enableLegacyCache
-  test('isPending works even if called from outside an input event', async () => {
+  it('isPending works even if called from outside an input event', async () => {
     let start;
     function App() {
       const [show, setShow] = useState(false);
@@ -210,7 +210,290 @@ describe('ReactTransition', () => {
   });
 
   // @gate enableLegacyCache
-  test(
+  it('when multiple transitions update different queues, they entangle', async () => {
+    let setA;
+    let startTransitionA;
+    let setB;
+    let startTransitionB;
+    function A() {
+      const [a, _setA] = useState(0);
+      const [isPending, _startTransitionA] = useTransition();
+      setA = _setA;
+      startTransitionA = _startTransitionA;
+
+      return (
+        <span>
+          {isPending && (
+            <span>
+              <Text text="Pending A..." />
+            </span>
+          )}
+          <AsyncText text={`A: ${a}`} />
+        </span>
+      );
+    }
+
+    function B() {
+      const [b, _setB] = useState(0);
+      const [isPending, _startTransitionB] = useTransition();
+      setB = _setB;
+      startTransitionB = _startTransitionB;
+
+      return (
+        <span>
+          {isPending && (
+            <span>
+              <Text text="Pending B..." />
+            </span>
+          )}
+          <AsyncText text={`B: ${b}`} />
+        </span>
+      );
+    }
+    function App() {
+      return (
+        <>
+          <Suspense fallback={<span>Loading A</span>}>
+            <A />
+          </Suspense>
+          <Suspense fallback={<span>Loading B</span>}>
+            <B />
+          </Suspense>
+        </>
+      );
+    }
+
+    // Initial render
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App />);
+    });
+    assertLog([
+      'Suspend! [A: 0]',
+      'Suspend! [B: 0]',
+      'Suspend! [A: 0]',
+      'Suspend! [B: 0]',
+    ]);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span>Loading A</span>
+        <span>Loading B</span>
+      </>,
+    );
+
+    // Resolve
+    await act(() => {
+      resolveText('A: 0');
+      resolveText('B: 0');
+    });
+    assertLog(['A: 0', 'B: 0']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span>A: 0</span>
+        <span>B: 0</span>
+      </>,
+    );
+
+    // Start transitioning A
+    await act(() => {
+      startTransitionA(() => {
+        setA(1);
+      });
+    });
+    assertLog(['Pending A...', 'A: 0', 'Suspend! [A: 1]']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span>
+          <span>Pending A...</span>A: 0
+        </span>
+        <span>B: 0</span>
+      </>,
+    );
+
+    // Start transitioning B
+    await act(() => {
+      startTransitionB(() => {
+        setB(1);
+      });
+    });
+    assertLog(['Pending B...', 'B: 0', 'Suspend! [A: 1]', 'Suspend! [B: 1]']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span>
+          <span>Pending A...</span>A: 0
+        </span>
+        <span>
+          <span>Pending B...</span>B: 0
+        </span>
+      </>,
+    );
+
+    // Resolve B
+    await act(() => {
+      resolveText('B: 1');
+    });
+    assertLog(['B: 1', 'Suspend! [A: 1]']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span>
+          <span>Pending A...</span>A: 0
+        </span>
+        <span>B: 1</span>
+      </>,
+    );
+
+    // Resolve A
+    await act(() => {
+      resolveText('A: 1');
+    });
+    assertLog(['A: 1']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span>A: 1</span>
+        <span>B: 1</span>
+      </>,
+    );
+  });
+
+  // @gate enableLegacyCache
+  it('when multiple transitions update different queues, but suspend the same boundary, they do entangle', async () => {
+    let setA;
+    let startTransitionA;
+    let setB;
+    let startTransitionB;
+    function A() {
+      const [a, _setA] = useState(0);
+      const [isPending, _startTransitionA] = useTransition();
+      setA = _setA;
+      startTransitionA = _startTransitionA;
+
+      return (
+        <span>
+          {isPending && (
+            <span>
+              <Text text="Pending A..." />
+            </span>
+          )}
+          <AsyncText text={`A: ${a}`} />
+        </span>
+      );
+    }
+
+    function B() {
+      const [b, _setB] = useState(0);
+      const [isPending, _startTransitionB] = useTransition();
+      setB = _setB;
+      startTransitionB = _startTransitionB;
+
+      return (
+        <span>
+          {isPending && (
+            <span>
+              <Text text="Pending B..." />
+            </span>
+          )}
+          <AsyncText text={`B: ${b}`} />
+        </span>
+      );
+    }
+    function App() {
+      return (
+        <Suspense fallback={<span>Loading...</span>}>
+          <A />
+          <B />
+        </Suspense>
+      );
+    }
+
+    // Initial render
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App />);
+    });
+    assertLog([
+      'Suspend! [A: 0]',
+      // pre-warming
+      'Suspend! [A: 0]',
+      'Suspend! [B: 0]',
+    ]);
+    expect(root).toMatchRenderedOutput(<span>Loading...</span>);
+
+    // Resolve
+    await act(() => {
+      resolveText('A: 0');
+      resolveText('B: 0');
+    });
+    assertLog(['A: 0', 'B: 0']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span>A: 0</span>
+        <span>B: 0</span>
+      </>,
+    );
+
+    // Start transitioning A
+    await act(() => {
+      startTransitionA(() => {
+        setA(1);
+      });
+    });
+    assertLog(['Pending A...', 'A: 0', 'Suspend! [A: 1]']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span>
+          <span>Pending A...</span>A: 0
+        </span>
+        <span>B: 0</span>
+      </>,
+    );
+
+    // Start transitioning B
+    await act(() => {
+      startTransitionB(() => {
+        setB(1);
+      });
+    });
+    assertLog(['Pending B...', 'B: 0', 'Suspend! [A: 1]', 'Suspend! [B: 1]']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span>
+          <span>Pending A...</span>A: 0
+        </span>
+        <span>
+          <span>Pending B...</span>B: 0
+        </span>
+      </>,
+    );
+
+    // Resolve B
+    await act(() => {
+      resolveText('B: 1');
+    });
+    assertLog(['B: 1', 'Suspend! [A: 1]']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span>
+          <span>Pending A...</span>A: 0
+        </span>
+        <span>B: 1</span>
+      </>,
+    );
+
+    // Resolve A
+    await act(() => {
+      resolveText('A: 1');
+    });
+    assertLog(['A: 1']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span>A: 1</span>
+        <span>B: 1</span>
+      </>,
+    );
+  });
+
+  // @gate enableLegacyCache
+  it(
     'when multiple transitions update the same queue, only the most recent ' +
       'one is allowed to finish (no intermediate states)',
     async () => {
@@ -329,7 +612,7 @@ describe('ReactTransition', () => {
 
   // Same as previous test, but for class update queue.
   // @gate enableLegacyCache
-  test(
+  it(
     'when multiple transitions update the same queue, only the most recent ' +
       'one is allowed to finish (no intermediate states) (classes)',
     async () => {
@@ -453,7 +736,7 @@ describe('ReactTransition', () => {
   );
 
   // @gate enableLegacyCache
-  test(
+  it(
     'when multiple transitions update overlapping queues, all the transitions ' +
       'across all the queues are entangled',
     async () => {
@@ -558,7 +841,7 @@ describe('ReactTransition', () => {
   );
 
   // @gate enableLegacyCache
-  test('interrupt a refresh transition if a new transition is scheduled', async () => {
+  it('interrupt a refresh transition if a new transition is scheduled', async () => {
     const root = ReactNoop.createRoot();
 
     await act(() => {
@@ -613,7 +896,7 @@ describe('ReactTransition', () => {
   });
 
   // @gate enableLegacyCache
-  test(
+  it(
     "interrupt a refresh transition when something suspends and we've " +
       'already bailed out on another transition in a parent',
     async () => {
@@ -705,7 +988,7 @@ describe('ReactTransition', () => {
   );
 
   // @gate enableLegacyCache
-  test(
+  it(
     'interrupt a refresh transition when something suspends and a parent ' +
       'component received an interleaved update after its queue was processed',
     async () => {
@@ -860,6 +1143,9 @@ describe('ReactTransition', () => {
     assertLog([
       // Suspend.
       'Suspend! [Async]',
+      // pre-warming
+      'Normal pri: 0',
+      // end pre-warming
       'Loading...',
     ]);
     expect(root).toMatchRenderedOutput('(empty), Normal pri: 0');
@@ -925,28 +1211,15 @@ describe('ReactTransition', () => {
       updateNormalPri();
     });
 
-    if (gate(flags => flags.enableUnifiedSyncLane)) {
-      assertLog([
-        'Normal pri: 0',
-        'Commit',
+    assertLog([
+      'Normal pri: 0',
+      'Commit',
 
-        // Normal pri update.
-        'Transition pri: 1',
-        'Normal pri: 1',
-        'Commit',
-      ]);
-    } else {
-      assertLog([
-        // Finish transition update.
-        'Normal pri: 0',
-        'Commit',
-
-        // Normal pri update.
-        'Transition pri: 1',
-        'Normal pri: 1',
-        'Commit',
-      ]);
-    }
+      // Normal pri update.
+      'Transition pri: 1',
+      'Normal pri: 1',
+      'Commit',
+    ]);
 
     expect(root).toMatchRenderedOutput('Transition pri: 1, Normal pri: 1');
   });

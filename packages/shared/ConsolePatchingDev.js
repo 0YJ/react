@@ -35,7 +35,7 @@ export function disableLogs(): void {
       prevGroup = console.group;
       prevGroupCollapsed = console.groupCollapsed;
       prevGroupEnd = console.groupEnd;
-      // https://github.com/facebook/react/issues/19099
+      // https://github.com/react/react/issues/19099
       const props = {
         configurable: true,
         enumerable: true,
@@ -52,7 +52,6 @@ export function disableLogs(): void {
         groupCollapsed: props,
         groupEnd: props,
       });
-      /* eslint-enable react-internal/no-production-logging */
     }
     disabledDepth++;
   }
@@ -62,7 +61,6 @@ export function reenableLogs(): void {
   if (__DEV__) {
     disabledDepth--;
     if (disabledDepth === 0) {
-      /* eslint-disable react-internal/no-production-logging */
       const props = {
         configurable: true,
         enumerable: true,
@@ -78,7 +76,6 @@ export function reenableLogs(): void {
         groupCollapsed: {...props, value: prevGroupCollapsed},
         groupEnd: {...props, value: prevGroupEnd},
       });
-      /* eslint-enable react-internal/no-production-logging */
     }
     if (disabledDepth < 0) {
       console.error(

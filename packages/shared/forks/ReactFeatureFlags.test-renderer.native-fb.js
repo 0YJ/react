@@ -10,82 +10,71 @@
 import typeof * as FeatureFlagsType from 'shared/ReactFeatureFlags';
 import typeof * as ExportsType from './ReactFeatureFlags.test-renderer';
 
-export const debugRenderPhaseSideEffectsForStrictMode = false;
-export const enableDebugTracing = false;
-export const enableAsyncDebugInfo = false;
-export const enableSchedulingProfiler = __PROFILE__;
-export const enableProfilerTimer = __PROFILE__;
-export const enableProfilerCommitHooks = __PROFILE__;
-export const enableProfilerNestedUpdatePhase = __PROFILE__;
-export const enableUpdaterTracking = false;
-export const enableCache = true;
-export const enableLegacyCache = false;
-export const enableFetchInstrumentation = false;
-export const enableBinaryFlight = true;
-export const enableTaint = true;
-export const enablePostpone = false;
+export const alwaysThrottleRetries = false;
+export const disableClientCache = true;
 export const disableCommentsAsDOMContainers = true;
 export const disableInputAttributeSyncing = false;
-export const disableIEWorkarounds = true;
-export const enableScopeAPI = false;
-export const enableCreateEventHandleAPI = false;
-export const enableSuspenseCallback = false;
 export const disableLegacyContext = false;
-export const enableTrustedTypesIntegration = false;
+export const disableLegacyContextForFunctionComponents = false;
+export const disableSchedulerTimeoutInWorkLoop = false;
 export const disableTextareaChildren = false;
-export const enableComponentStackLocations = false;
-export const enableLegacyFBSupport = false;
-export const enableFilterEmptyStringAttributesDOM = true;
-export const enableGetInspectorDataForInstanceInProduction = false;
-export const enableSuspenseAvoidThisFallback = false;
-export const enableSuspenseAvoidThisFallbackFizz = false;
+export const enableAsyncIterableChildren = false;
+export const enableFlightWeakThenables = false;
+export const enableFlightTee = false;
+export const enableFlightObjectReferences = false;
+export const enableFlightLedgers = false;
 export const enableCPUSuspense = true;
-export const enableUseMemoCacheHook = true;
-export const enableUseEffectEventHook = false;
-export const favorSafetyOverHydrationPerf = true;
+export const enableCreateEventHandleAPI = false;
+export const enableMoveBefore = false;
+export const enableFizzExternalRuntime = true;
 export const enableInfiniteRenderLoopDetection = false;
-export const enableRenderableContext = false;
-
+export const enableInfiniteRenderLoopDetectionForceThrow = false;
+export const enableConditionalUseWarning = false;
+export const enableLegacyCache = false;
+export const enableLegacyFBSupport = false;
+export const enableLegacyHidden = false;
+export const enableNoCloningMemoCache = false;
+export const enableObjectFiber = false;
+export const enableProfilerCommitHooks = __PROFILE__;
+export const enableProfilerNestedUpdatePhase = __PROFILE__;
+export const enableProfilerTimer = __PROFILE__;
+export const enableReactTestRendererWarning = false;
 export const enableRetryLaneExpiration = false;
+export const enableSchedulingProfiler = __PROFILE__;
+export const enableComponentPerformanceTrack = false;
+export const enablePerformanceIssueReporting = false;
+export const enableScopeAPI = false;
+export const enableSuspenseAvoidThisFallback = false;
+export const enableSuspenseCallback = false;
+export const enableTaint = true;
+export const enableTransitionTracing = false;
+export const enableUpdaterTracking = false;
+export const passChildrenWhenCloningPersistedNodes = false;
 export const retryLaneExpirationMs = 5000;
 export const syncLaneExpirationMs = 250;
 export const transitionLaneExpirationMs = 5000;
+export const enableYieldingBeforePassive = false;
+export const enableThrottledScheduling = false;
+export const enableViewTransition = true;
+export const enableViewTransitionParentEnterExit = false;
+export const enableGestureTransition = false;
+export const enableScrollEndPolyfill = true;
+export const enableSuspenseyImages = false;
+export const enableFizzBlockingRender = true;
+export const enableSrcObject = false;
+export const enableHydrationChangeEvent = false;
+export const enableDefaultTransitionIndicator = true;
+export const enableSuspenseThrottleConfig = false;
+export const ownerStackLimit = 1e4;
+export const enableOptimisticKey = false;
 
-export const disableSchedulerTimeoutInWorkLoop = false;
-export const enableLazyContextPropagation = false;
-export const enableLegacyHidden = false;
-export const forceConcurrentByDefaultForTesting = false;
-export const enableUnifiedSyncLane = true;
-export const allowConcurrentByDefault = true;
-
-export const consoleManagedByDevToolsDuringStrictMode = false;
-
-export const enableTransitionTracing = false;
-
-export const useModernStrictMode = false;
-export const enableDO_NOT_USE_disableStrictPassiveEffect = false;
-export const enableFizzExternalRuntime = true;
-export const enableDeferRootSchedulingToMicrotask = false;
-
-export const enableAsyncActions = true;
-
-export const alwaysThrottleRetries = false;
-
-export const passChildrenWhenCloningPersistedNodes = false;
-export const enableUseDeferredValueInitialArg = __EXPERIMENTAL__;
-export const disableClientCache = true;
-
-export const enableServerComponentKeys = true;
-export const enableServerComponentLogs = true;
-
-export const enableRefAsProp = false;
-export const disableStringRefs = false;
-
-export const enableReactTestRendererWarning = false;
-export const disableLegacyMode = false;
-export const disableDOMTestUtils = false;
-
-export const disableDefaultPropsExceptForClasses = false;
+export const eprh_enableUseKeyedStateCompilerLint: boolean = false;
+export const eprh_enableVerboseNoSetStateInEffectCompilerLint: boolean = false;
+export const eprh_enableExhaustiveEffectDependenciesCompilerLint:
+  | 'off'
+  | 'all'
+  | 'extra-only'
+  | 'missing-only' = 'off';
 
 // Flow magic to verify the exports of this file match the original version.
-((((null: any): ExportsType): FeatureFlagsType): ExportsType);
+null as any as ExportsType as FeatureFlagsType as ExportsType;

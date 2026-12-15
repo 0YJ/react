@@ -13,6 +13,7 @@ import {
   insertNodesAndExecuteScripts,
   getVisibleChildren,
 } from '../test-utils/FizzTestUtils';
+import {patchMessageChannel} from '../../../../scripts/jest/patchMessageChannel';
 
 // Polyfills for test environment
 global.ReadableStream =
@@ -20,8 +21,10 @@ global.ReadableStream =
 global.TextEncoder = require('util').TextEncoder;
 
 let act;
+let serverAct;
 let assertLog;
 let waitForPaint;
+let waitForAll;
 let container;
 let React;
 let Scheduler;
@@ -33,15 +36,18 @@ let Suspense;
 describe('ReactDOMFizzForm', () => {
   beforeEach(() => {
     jest.resetModules();
-    React = require('react');
     Scheduler = require('scheduler');
+    patchMessageChannel();
+    act = require('internal-test-utils').act;
+    serverAct = require('internal-test-utils').serverAct;
+    React = require('react');
     ReactDOMServer = require('react-dom/server.browser');
     ReactDOMClient = require('react-dom/client');
     useDeferredValue = React.useDeferredValue;
     Suspense = React.Suspense;
-    act = require('internal-test-utils').act;
     assertLog = require('internal-test-utils').assertLog;
     waitForPaint = require('internal-test-utils').waitForPaint;
+    waitForAll = require('internal-test-utils').waitForAll;
     container = document.createElement('div');
     document.body.appendChild(container);
   });
@@ -70,13 +76,14 @@ describe('ReactDOMFizzForm', () => {
     return text;
   }
 
-  // @gate enableUseDeferredValueInitialArg
   it('returns initialValue argument, if provided', async () => {
     function App() {
       return useDeferredValue('Final', 'Initial');
     }
 
-    const stream = await ReactDOMServer.renderToReadableStream(<App />);
+    const stream = await serverAct(() =>
+      ReactDOMServer.renderToReadableStream(<App />),
+    );
     await readIntoContainer(stream);
     expect(container.textContent).toEqual('Initial');
 
@@ -85,41 +92,6 @@ describe('ReactDOMFizzForm', () => {
     expect(container.textContent).toEqual('Final');
   });
 
-  // @gate enableUseDeferredValueInitialArg
-  // @gate enablePostpone
-  it(
-    'if initial value postpones during hydration, it will switch to the ' +
-      'final value instead',
-    async () => {
-      function Content() {
-        const isInitial = useDeferredValue(false, true);
-        if (isInitial) {
-          React.unstable_postpone();
-        }
-        return <Text text="Final" />;
-      }
-
-      function App() {
-        return (
-          <Suspense fallback={<Text text="Loading..." />}>
-            <Content />
-          </Suspense>
-        );
-      }
-
-      const stream = await ReactDOMServer.renderToReadableStream(<App />);
-      await readIntoContainer(stream);
-      expect(container.textContent).toEqual('Loading...');
-
-      assertLog(['Loading...']);
-      // After hydration, it's updated to the final value
-      await act(() => ReactDOMClient.hydrateRoot(container, <App />));
-      expect(container.textContent).toEqual('Final');
-      assertLog(['Loading...', 'Final']);
-    },
-  );
-
-  // @gate enableUseDeferredValueInitialArg
   it(
     'useDeferredValue during hydration has higher priority than remaining ' +
       'incremental hydration',
@@ -153,8 +125,9 @@ describe('ReactDOMFizzForm', () => {
 
       const cRef = React.createRef();
 
-      // The server renders using the "initial" value for B.
-      const stream = await ReactDOMServer.renderToReadableStream(<App />);
+      const stream = await serverAct(() =>
+        ReactDOMServer.renderToReadableStream(<App />),
+      );
       await readIntoContainer(stream);
       assertLog(['A', 'B [Initial]', 'C']);
       expect(getVisibleChildren(container)).toEqual(
@@ -220,4 +193,95 @@ describe('ReactDOMFizzForm', () => {
       expect(cRef.current).toBe(serverRenderedC);
     },
   );
+
+  async function shellSuspendsDuringHydration(hydrateInTransition) {
+    let suspendOnClient = false;
+    let shellResolved = false;
+    let resolveShell;
+    const shellPromise = new Promise(resolve => {
+      resolveShell = resolve;
+    });
+    shellPromise.then(() => {
+      shellResolved = true;
+    });
+
+    function Deferred() {
+      const text = useDeferredValue('Final', 'Initial');
+      return <Text text={text} />;
+    }
+
+    function Shell() {
+      if (suspendOnClient && !shellResolved) {
+        Scheduler.log('Suspend! [Shell]');
+        throw shellPromise;
+      }
+      return <Text text="Shell" />;
+    }
+
+    function App() {
+      return (
+        <div>
+          <span>
+            <Deferred />
+          </span>
+          <span>
+            <Shell />
+          </span>
+        </div>
+      );
+    }
+
+    const stream = await serverAct(() =>
+      ReactDOMServer.renderToReadableStream(<App />),
+    );
+    await readIntoContainer(stream);
+    assertLog(['Initial', 'Shell']);
+
+    // On the client the shell suspends during hydration, after the
+    // useDeferredValue above it has spawned a deferred lane.
+    suspendOnClient = true;
+    if (hydrateInTransition) {
+      React.startTransition(() => {
+        ReactDOMClient.hydrateRoot(container, <App />);
+      });
+    } else {
+      ReactDOMClient.hydrateRoot(container, <App />);
+    }
+    // The root waits for the promise: it does not keep retrying the suspended
+    // hydration because the spawned deferred lane committed. If it does, this
+    // never settles, and the test fails with "Potential infinite loop".
+    if (hydrateInTransition) {
+      await waitForAll(['Initial', 'Suspend! [Shell]']);
+    } else {
+      await waitForAll([
+        'Initial',
+        'Suspend! [Shell]',
+        'Initial',
+        'Suspend! [Shell]',
+      ]);
+    }
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <span>Initial</span>
+        <span>Shell</span>
+      </div>,
+    );
+
+    await act(() => resolveShell());
+    assertLog(['Initial', 'Shell', 'Final']);
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <span>Final</span>
+        <span>Shell</span>
+      </div>,
+    );
+  }
+
+  it('does not spin when the shell suspends during a transition hydration that spawned a deferred lane', async () => {
+    await shellSuspendsDuringHydration(true);
+  });
+
+  it('does not spin when the shell suspends during a default hydration that spawned a deferred lane', async () => {
+    await shellSuspendsDuringHydration(false);
+  });
 });

@@ -7,14 +7,14 @@
  * @flow
  */
 
-import type {CacheDispatcher} from 'react-reconciler/src/ReactInternalTypes';
+import type {AsyncDispatcher} from 'react-reconciler/src/ReactInternalTypes';
 import ReactSharedInternals from 'shared/ReactSharedInternals';
 
 export function waitForSuspense<T>(fn: () => T): Promise<T> {
   const cache: Map<Function, mixed> = new Map();
-  const testDispatcher: CacheDispatcher = {
+  const testDispatcher: AsyncDispatcher = {
     getCacheForType<R>(resourceType: () => R): R {
-      let entry: R | void = (cache.get(resourceType): any);
+      let entry: R | void = cache.get(resourceType) as any;
       if (entry === undefined) {
         entry = resourceType();
         // TODO: Warn if undefined?
@@ -22,12 +22,19 @@ export function waitForSuspense<T>(fn: () => T): Promise<T> {
       }
       return entry;
     },
+    cacheSignal(): null {
+      return null;
+    },
+    units: null,
+    getOwner(): null {
+      return null;
+    },
   };
   // Not using async/await because we don't compile it.
   return new Promise((resolve, reject) => {
     function retry() {
-      const prevDispatcher = ReactSharedInternals.C;
-      ReactSharedInternals.C = testDispatcher;
+      const prevDispatcher = ReactSharedInternals.A;
+      ReactSharedInternals.A = testDispatcher;
       try {
         const result = fn();
         resolve(result);
@@ -38,7 +45,7 @@ export function waitForSuspense<T>(fn: () => T): Promise<T> {
           reject(thrownValue);
         }
       } finally {
-        ReactSharedInternals.C = prevDispatcher;
+        ReactSharedInternals.A = prevDispatcher;
       }
     }
     retry();
